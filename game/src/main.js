@@ -16,11 +16,30 @@ const input = newInput();
 bindInput(input, canvas);
 const world = newWorld(seed);
 
-// Sound hooks: watch the world's counters each frame.
-let lastPostHits = 0;
-let lastPhase = world.phase;
-let lastPasses = 0;
-let lastShots = 0;
+// Sound hooks: watch the world's counters each frame and play the event
+// whose counter moved. Keeps audio out of the simulation itself.
+const seen = { postHits: 0, phase: world.phase, passes: 0, shots: 0, score: 0 };
+
+function watchSounds(w) {
+  const total = w.score[0] + w.score[1];
+  if (total > seen.score) { sfx.cheer(); sfx.whistle(false); }
+  if (w.phase === 'fulltime' && seen.phase !== 'fulltime') sfx.whistle(true);
+  if (w.phase === 'kickoff' && seen.phase === 'goal') sfx.whistle(false);
+  if ((w.postHits || 0) > seen.postHits) sfx.post();
+  if (w.stats.passes > seen.passes) {
+    if (w.through) sfx.through();
+    else sfx.pass();
+  }
+  if (w.stats.shots > seen.shots) {
+    sfx.powerShot(w.lastPower ?? 0.7);
+    sfx.kick(w.lastPower ?? 0.7);
+  }
+  seen.postHits = w.postHits || 0;
+  seen.phase = w.phase;
+  seen.passes = w.stats.passes;
+  seen.shots = w.stats.shots;
+  seen.score = total;
+}
 
 if (shotName) {
   stageFrame(world, shotName);
@@ -51,26 +70,8 @@ function frame(now) {
     // Mouse click anywhere also unlocks audio on first interaction.
     if (input.mouse.clicked) initAudio();
 
-    const prevScore = world.score[0] + world.score[1];
     stepWorld(world, input, dt);
-
-    // Sound events detected from state changes.
-    if (world.score[0] + world.score[1] > prevScore) { sfx.cheer(); sfx.whistle(false); }
-    if (world.phase === 'fulltime' && lastPhase !== 'fulltime') sfx.whistle(true);
-    if (world.phase === 'kickoff' && lastPhase === 'goal') sfx.whistle(false);
-    if ((world.postHits || 0) > lastPostHits) sfx.post();
-    if (world.stats.passes > lastPasses) {
-      if (world.through) sfx.through();
-      else sfx.pass();
-    }
-    if (world.stats.shots > lastShots) {
-      sfx.powerShot(world.lastPower ?? 0.7);
-      sfx.kick(world.lastPower ?? 0.7);
-    }
-    lastPostHits = world.postHits || 0;
-    lastPhase = world.phase;
-    lastPasses = world.stats.passes;
-    lastShots = world.stats.shots;
+    watchSounds(world);
   }
 
   paint(ctx, world, now);

@@ -1,8 +1,9 @@
-// STORMBREAK CUP v2 — world: teams, players, ball flight (with lift for
-// rising shots), goal detection, AI (pressing, marking, runs, goalkeeper
-// dives), kickoff/goal/full-time state machine, wind gusts.
-// Depth mechanics the painter shows: pass pick + lane, through-ball runs,
-// shot-charge power, pressing defenders. Pure simulation: no canvas, no DOM.
+// STORMBREAK CUP v2 — world: the match simulation. Teams and players, ball
+// flight with lift for rising shots, goals, AI pressing/marking/runs and
+// keeper dives, the kickoff/goal/full-time state machine, wind gusts.
+// The depth mechanics the painter shows all live here as state: the pass
+// pick and its lane, through-ball runs, the shot-charge meter, the pressing
+// pair. Pure simulation: no canvas, no DOM anywhere in this file.
 import { TUNE, clamp, dist, lerp, seededRng } from './config.js';
 import { moveDir } from './input.js';
 
@@ -12,7 +13,7 @@ const GOAL_TOP = FIELD.cy - TUNE.goalMouth / 2;
 const GOAL_BOT = FIELD.cy + TUNE.goalMouth / 2;
 
 // Formation slots, as fractions of the pitch, for the team attacking right.
-// [goalkeeper, left back, right back, midfield, striker]
+// Order: goalkeeper, left back, right back, midfield, striker.
 const SPOTS = [
   { fx: 0.03, fy: 0.50, gk: true },
   { fx: 0.26, fy: 0.24 },
@@ -33,7 +34,7 @@ function newPlayer(team, idx, slot, attackRight) {
     faceX: attackRight ? 1 : -1, faceY: 0,
     stamina: TUNE.staminaMax,
     sprinting: false,
-    diveClock: 0, // goalkeeper dive timer (visual + burst)
+    diveClock: 0, // keeper dive timer: stretches the sprite, adds a burst
     hasBall: false,
     stridePhase: Math.random() * Math.PI * 2, // leg-cycle offset for the sprite
   };
@@ -47,23 +48,23 @@ export function newWorld(seed = 1) {
     phaseClock: 0,
     clock: TUNE.matchSeconds,
     score: [0, 0], // [GALE, THUN]
-    nextKickoff: 0, // who kicks off next (alternates)
+    nextKickoff: 0, // who kicks off next: alternates after every goal
     players: [],
     ball: { x: FIELD.cx, y: FIELD.cy, vx: 0, vy: 0, lift: 0, liftV: 0, trail: [], carrier: null, touchedBy: 0 },
     wind: { angle: rng() * Math.PI * 2, strength: 0.5, timer: TUNE.windChangeSeconds },
-    controlled: null, // the player the human drives (home team)
+    controlled: null, // the player the human drives, always home team
     announce: null, // { text, sub, t }
-    crowdRush: 0, // 0..1, crowd jump energy
+    crowdRush: 0, // 0..1: how hard the stands are jumping
     lightning: 0, // flash timer
     rain: [], // rain streaks {x,y,len,spd}
     scorer: null,
-    still: false, // screenshot mode: paint only, no simulation
+    still: false, // screenshot mode: paint only, step nothing
     time: 0,
     stats: { shots: 0, passes: 0, goals: 0, throughBalls: 0 },
-    // --- v2 visible-depth state (the painter draws all of these) ---
+    // --- v2 visible-depth state: the painter draws every one of these ---
     passPick: null, // best receiver for the controlled carrier (ring + lane)
-    through: null, // { tx, ty, player, t } — a through-ball in flight / being run onto
-    aimingThrough: false, // Space is being held: show the run arrow before release
+    through: null, // { tx, ty, player, t }: a through-ball in flight / run onto
+    aimingThrough: false, // Space held down: show the run arrow pre-release
     shotPower: 0, // 0..1 while X is held by the carrier
     chargingShot: false,
     pressPair: [], // the two defenders currently pressing the carrier
@@ -87,18 +88,37 @@ export function newWorld(seed = 1) {
 export function homeSide(w) { return w.players.filter((p) => p.team === 0); }
 export function awaySide(w) { return w.players.filter((p) => p.team === 1); }
 
+// Outfield players of one team, nearest first to a point. Used for pressing
+// (nearest two press), marking (who is closest to the carrier) and loose
+// balls (nearest two chase). Keepers never press.
+export function closestOutfield(w, team, x, y, n) {
+  const list = [];
+  for (const p of w.players) {
+    if (p.team !== team || p.gk) continue;
+    list.push({ p, d: dist(p.x, p.y, x, y) });
+  }
+  list.sort((a, b) => a.d - b.d);
+  return list.slice(0, n).map((e) => e.p);
+}
+
 export function setupKickoff(w, team) {
   w.nextKickoff = team;
   for (const p of w.players) {
-    p.x = p.homeX; p.y = p.homeY; p.vx = 0; p.vy = 0; p.hasBall = false; p.diveClock = 0;
+    p.x = p.homeX;
+    p.y = p.homeY;
+    p.vx = 0; p.vy = 0;
+    p.hasBall = false;
+    p.diveClock = 0;
     p.stamina = Math.max(p.stamina, 55);
   }
   const kicker = w.players[team === 0 ? 4 : 9]; // striker of the kicking-off team
-  w.ball.x = FIELD.cx; w.ball.y = FIELD.cy; w.ball.vx = 0; w.ball.vy = 0;
-  w.ball.lift = 0; w.ball.liftV = 0;
-  w.ball.trail = [];
-  w.ball.carrier = kicker;
-  w.ball.touchedBy = team;
+  const b = w.ball;
+  b.x = FIELD.cx; b.y = FIELD.cy;
+  b.vx = 0; b.vy = 0;
+  b.lift = 0; b.liftV = 0;
+  b.trail = [];
+  b.carrier = kicker;
+  b.touchedBy = team;
   kicker.hasBall = true;
   kicker.x = FIELD.cx - (team === 0 ? 26 : -26);
   kicker.y = FIELD.cy;
@@ -132,18 +152,22 @@ function shiftGust(w) {
 }
 
 export function windPush(w) {
-  return { x: Math.cos(w.wind.angle) * w.wind.strength * TUNE.windMax, y: Math.sin(w.wind.angle) * w.wind.strength * TUNE.windMax * 0.45 };
+  const a = w.wind.angle;
+  const s = w.wind.strength * TUNE.windMax;
+  return { x: Math.cos(a) * s, y: Math.sin(a) * s * 0.45 };
 }
 
 // --- ball actions ----------------------------------------------------------
 
 // Best teammate to pass to: most aligned with where the passer faces,
-// preferring closer runners and never the goalkeeper if avoidable.
+// preferring closer runners, and never the goalkeeper if avoidable.
 export function pickReceiver(w, from) {
-  let best = null, bestScore = -Infinity;
+  let best = null;
+  let bestScore = -Infinity;
   for (const mate of w.players) {
     if (mate.team !== from.team || mate === from) continue;
-    const dx = mate.x - from.x, dy = mate.y - from.y;
+    const dx = mate.x - from.x;
+    const dy = mate.y - from.y;
     const d = Math.hypot(dx, dy);
     if (d < 30) continue;
     const align = (dx * from.faceX + dy * from.faceY) / (d || 1);
@@ -181,44 +205,58 @@ export function playThroughBall(w, from) {
 
 export function takeShot(w, from, targetX, targetY, power = 0.7) {
   if (w.ball.carrier !== from) return false;
-  // Aim at the goal the player's team attacks, with the caller's point as the
-  // target when it is near that goal; otherwise aim at the goal centre.
+  // Aim at the goal the player's team attacks; the caller's point is the
+  // target when it is near that goal, otherwise aim at the goal centre.
   const goalX = from.team === 0 ? FIELD.x + FIELD.w : FIELD.x;
   const tx = targetX !== undefined ? targetX : goalX;
   const ty = targetY !== undefined ? targetY : FIELD.cy + (w.rng() - 0.5) * TUNE.goalMouth * 0.7;
-  const speed = lerp(TUNE.shootMinSpeed, TUNE.shootMaxSpeed, clamp(power, 0, 1));
-  const lift = 120 + 260 * clamp(power, 0, 1); // charged shots rise off the grass
+  const p = clamp(power, 0, 1);
+  const speed = lerp(TUNE.shootMinSpeed, TUNE.shootMaxSpeed, p);
+  const lift = 120 + 260 * p; // charged shots rise off the grass
   strikeBall(w, from, tx, ty, speed, lift);
   w.stats.shots++;
-  w.lastPower = clamp(power, 0, 1);
+  w.lastPower = p;
   return true;
 }
 
 function strikeBall(w, from, tx, ty, speed, lift) {
-  const dx = tx - from.x, dy = ty - from.y;
+  const dx = tx - from.x;
+  const dy = ty - from.y;
   const d = Math.hypot(dx, dy) || 1;
+  const ux = dx / d;
+  const uy = dy / d;
   from.hasBall = false;
-  w.ball.carrier = null;
-  w.ball.x = from.x + (dx / d) * (TUNE.playerRadius + 6);
-  w.ball.y = from.y + (dy / d) * (TUNE.playerRadius + 6);
-  w.ball.vx = (dx / d) * speed;
-  w.ball.vy = (dy / d) * speed;
-  w.ball.lift = 0;
-  w.ball.liftV = lift;
-  w.ball.touchedBy = from.team;
-  w.ball.trail = [{ x: w.ball.x, y: w.ball.y - w.ball.lift }];
+  const b = w.ball;
+  b.carrier = null;
+  b.x = from.x + ux * (TUNE.playerRadius + 6);
+  b.y = from.y + uy * (TUNE.playerRadius + 6);
+  b.vx = ux * speed;
+  b.vy = uy * speed;
+  b.lift = 0;
+  b.liftV = lift;
+  b.touchedBy = from.team;
+  b.trail = [{ x: b.x, y: b.y }];
 }
 
 // --- AI ---------------------------------------------------------------------
 
+// Steer a player toward a point: accelerate toward the wanted velocity, and
+// always face the direction of travel.
 function guidePlayer(p, tx, ty, dt, speed) {
-  const dx = tx - p.x, dy = ty - p.y;
+  const dx = tx - p.x;
+  const dy = ty - p.y;
   const d = Math.hypot(dx, dy);
-  if (d < 4) { p.vx *= 0.8; p.vy *= 0.8; return; }
+  if (d < 4) {
+    p.vx *= 0.8;
+    p.vy *= 0.8;
+    return;
+  }
   const want = Math.min(speed, d * 6);
-  p.vx = lerp(p.vx, (dx / d) * want, Math.min(1, dt * 8));
-  p.vy = lerp(p.vy, (dy / d) * want, Math.min(1, dt * 8));
-  p.faceX = dx / d; p.faceY = dy / d;
+  const k = Math.min(1, dt * 8);
+  p.vx = lerp(p.vx, (dx / d) * want, k);
+  p.vy = lerp(p.vy, (dy / d) * want, k);
+  p.faceX = dx / d;
+  p.faceY = dy / d;
 }
 
 function runAI(w, dt) {
@@ -228,12 +266,7 @@ function runAI(w, dt) {
 
   // Who is pressing the carrier? The two nearest outfield defenders — the
   // painter marks them so the press is visible, not just felt.
-  w.pressPair = [];
-  if (carrier) {
-    const foes = w.players.filter((q) => q.team !== carrier.team && !q.gk);
-    foes.sort((a, b) => dist(a.x, a.y, carrier.x, carrier.y) - dist(b.x, b.y, carrier.x, carrier.y));
-    w.pressPair = foes.slice(0, 2);
-  }
+  w.pressPair = carrier ? closestOutfield(w, carrier.team === 0 ? 1 : 0, carrier.x, carrier.y, 2) : [];
 
   for (const p of w.players) {
     if (p === w.controlled && p.team === 0 && w.phase === 'play') continue; // human drives this one
@@ -246,14 +279,13 @@ function runAI(w, dt) {
     }
 
     if (p.gk) {
-      // Goalkeeper: hold the line, shuffle with the ball, dive at close shots.
+      // Keeper: hold the line, shuffle with the ball, dive at close shots.
       const myGoalX = p.team === 0 ? FIELD.x + 14 : FIELD.x + FIELD.w - 14;
       const guardY = clamp(ball.y, GOAL_TOP + 18, GOAL_BOT - 18);
       const ballDist = Math.abs(ball.x - myGoalX);
       const ballSpeed = Math.hypot(ball.vx, ball.vy);
       if (carrier === null && ballDist < 260 && ballSpeed > 420) {
-        // Dive: lunge at the ball's line.
-        p.diveClock = Math.max(p.diveClock, 0.35);
+        p.diveClock = Math.max(p.diveClock, 0.35); // dive: lunge at the ball's line
         guidePlayer(p, ball.x, ball.y, dt, TUNE.playerSprintSpeed * 1.15);
       } else {
         const push = clamp((ball.x - FIELD.cx) / FIELD.w, -1, 1) * 26 * attackDir(p.team);
@@ -268,34 +300,37 @@ function runAI(w, dt) {
       const tx = clamp(p.homeX + attackDir(p.team) * 90, FIELD.x + 30, FIELD.x + FIELD.w - 30);
       const ty = clamp(p.homeY + (ball.y - FIELD.cy) * 0.35, FIELD.y + 30, FIELD.y + FIELD.h - 30);
       guidePlayer(p, (tx + ahead) / 2, ty, dt, TUNE.playerBaseSpeed * 0.85);
-    } else if (carrier) {
+      continue;
+    }
+
+    if (carrier) {
       // Defending: the two nearest press the carrier, the rest mark / drop.
+      const pressers = closestOutfield(w, p.team, carrier.x, carrier.y, 2);
       const dCarrier = dist(p.x, p.y, carrier.x, carrier.y);
-      const mates = w.players.filter((q) => q.team === p.team && !q.gk);
-      const rank = mates.slice().sort((a, b) => dist(a.x, a.y, carrier.x, carrier.y) - dist(b.x, b.y, carrier.x, carrier.y)).indexOf(p);
-      if (rank < 2 && dCarrier < TUNE.aiPressRadius * 1.6) {
+      if (pressers.includes(p) && dCarrier < TUNE.aiPressRadius * 1.6) {
         guidePlayer(p, carrier.x, carrier.y, dt, TUNE.playerSprintSpeed * 0.92);
       } else {
         const tx = clamp(p.homeX - attackDir(p.team) * 40, FIELD.x + 30, FIELD.x + FIELD.w - 30);
         const ty = clamp(p.homeY + (ball.y - FIELD.cy) * 0.3, FIELD.y + 30, FIELD.y + FIELD.h - 30);
         guidePlayer(p, tx, ty, dt, TUNE.playerBaseSpeed * 0.8);
       }
-    } else {
-      // Loose ball: nearest two chase it, everyone else holds shape.
-      const mates = w.players.filter((q) => q.team === p.team && !q.gk);
-      const rank = mates.slice().sort((a, b) => dist(a.x, a.y, ball.x, ball.y) - dist(b.x, b.y, ball.x, ball.y)).indexOf(p);
-      if (rank < 2) guidePlayer(p, ball.x, ball.y, dt, TUNE.playerSprintSpeed * 0.95);
-      else guidePlayer(p, p.homeX, p.homeY, dt, TUNE.playerBaseSpeed * 0.7);
+      continue;
     }
+
+    // Loose ball: nearest two chase it, everyone else holds shape.
+    const chasers = closestOutfield(w, p.team, ball.x, ball.y, 2);
+    if (chasers.includes(p)) guidePlayer(p, ball.x, ball.y, dt, TUNE.playerSprintSpeed * 0.95);
+    else guidePlayer(p, p.homeX, p.homeY, dt, TUNE.playerBaseSpeed * 0.7);
   }
 
   // AI with the ball: dribble upfield, pass when pressed, shoot when close.
-  // (Either team — the human may have switched control away from the carrier.)
+  // Either team — the human may have switched control away from the carrier.
   if (carrier && carrier !== w.controlled) {
     const goalX = carrier.team === 0 ? FIELD.x + FIELD.w : FIELD.x;
     const dGoal = dist(carrier.x, carrier.y, goalX, FIELD.cy);
     const foes = carrier.team === 0 ? awaySide(w) : homeSide(w);
-    const nearestFoe = foes.reduce((m, q) => Math.min(m, dist(q.x, q.y, carrier.x, carrier.y)), Infinity);
+    let nearestFoe = Infinity;
+    for (const q of foes) nearestFoe = Math.min(nearestFoe, dist(q.x, q.y, carrier.x, carrier.y));
     if (dGoal < 300 && Math.abs(carrier.y - FIELD.cy) < 190) {
       takeShot(w, carrier);
     } else if (nearestFoe < 55) {
@@ -307,13 +342,171 @@ function runAI(w, dt) {
   }
 }
 
+// --- human control ----------------------------------------------------------
+// The controlled player: movement + stamina, Space (tap pass / hold
+// through-ball), X/K (hold to charge, release to shoot), mouse click.
+function driveHuman(w, input, dt) {
+  const c = w.controlled;
+  if (!c) return;
+  const mv = input ? moveDir(input) : { x: 0, y: 0 };
+  const wantSprint = input ? input.keys.has('shift') : false;
+  const canSprint = c.stamina > TUNE.staminaMinSprint || (c.sprinting && c.stamina > 0);
+  c.sprinting = wantSprint && canSprint && (mv.x !== 0 || mv.y !== 0);
+  if (c.sprinting) c.stamina = Math.max(0, c.stamina - TUNE.staminaDrain * dt);
+  else c.stamina = Math.min(TUNE.staminaMax, c.stamina + TUNE.staminaRegen * dt);
+  const speed = c.sprinting ? TUNE.playerSprintSpeed : TUNE.playerBaseSpeed;
+  if (mv.x !== 0 || mv.y !== 0) {
+    const k = Math.min(1, dt * 10);
+    c.vx = lerp(c.vx, mv.x * speed, k);
+    c.vy = lerp(c.vy, mv.y * speed, k);
+    c.faceX = mv.x;
+    c.faceY = mv.y;
+  } else {
+    const k = Math.min(1, dt * 8);
+    c.vx = lerp(c.vx, 0, k);
+    c.vy = lerp(c.vy, 0, k);
+  }
+
+  // Pass pick: always show who a tap of Space would find.
+  w.passPick = w.ball.carrier === c ? pickReceiver(w, c) : null;
+
+  if (input && w.ball.carrier === c) {
+    // Space: tap = pass, hold = through-ball.
+    const spaceDown = input.keys.has('space');
+    w.aimingThrough = spaceDown && w.spaceHeld >= TUNE.throughHoldSeconds * 0.5;
+    if (spaceDown) w.spaceHeld += dt;
+    if (w.spaceHeldPrev && !spaceDown) {
+      if (w.spaceHeld >= TUNE.throughHoldSeconds) playThroughBall(w, c);
+      else playPass(w, c);
+      w.spaceHeld = 0;
+      w.aimingThrough = false;
+    }
+    w.spaceHeldPrev = spaceDown;
+
+    // X / K: hold to charge the shot, release to shoot.
+    const shootDown = input.keys.has('x') || input.keys.has('k');
+    if (shootDown) {
+      w.chargingShot = true;
+      w.shotPower = Math.min(1, w.shotPower + dt / TUNE.shootChargeSeconds);
+    }
+    if (w.shotHeldPrev && !shootDown && w.chargingShot) {
+      takeShot(w, c, undefined, undefined, Math.max(0.15, w.shotPower));
+      w.shotPower = 0;
+      w.chargingShot = false;
+    }
+    w.shotHeldPrev = shootDown;
+
+    // Mouse click: shoot at the point near a goal, else switch player.
+    if (input.mouse.clicked) {
+      const mx = input.mouse.clickX;
+      const my = input.mouse.clickY;
+      const dGoal = Math.min(dist(mx, my, FIELD.x, FIELD.cy), dist(mx, my, FIELD.x + FIELD.w, FIELD.cy));
+      if (dGoal < 240) takeShot(w, c, mx, my, 0.7);
+      else handControl(w, mx, my);
+    }
+    return;
+  }
+
+  w.spaceHeldPrev = false;
+  w.shotHeldPrev = false;
+  w.spaceHeld = 0;
+  w.shotPower = 0;
+  w.chargingShot = false;
+  w.aimingThrough = false;
+  if (input && input.mouse.clicked && w.ball.carrier === null) {
+    handControl(w, input.mouse.clickX, input.mouse.clickY);
+  }
+}
+
+// --- ball physics -----------------------------------------------------------
+
+function moveBallFree(w, dt) {
+  const b = w.ball;
+  const push = windPush(w);
+  b.vx += push.x * dt;
+  b.vy += push.y * dt;
+  const damp = Math.exp(-TUNE.ballFriction * dt);
+  b.vx *= damp;
+  b.vy *= damp;
+  const sp = Math.hypot(b.vx, b.vy);
+  if (sp > TUNE.ballMaxSpeed) {
+    b.vx *= TUNE.ballMaxSpeed / sp;
+    b.vy *= TUNE.ballMaxSpeed / sp;
+  }
+  b.x += b.vx * dt;
+  b.y += b.vy * dt;
+  // Lift: gravity pulls a rising ball back to the grass.
+  b.liftV -= TUNE.ballGravity * dt;
+  b.lift += b.liftV * dt;
+  if (b.lift <= 0) {
+    b.lift = 0;
+    if (b.liftV < 0) b.liftV = 0;
+  }
+  b.trail.push({ x: b.x, y: b.y - b.lift });
+  if (b.trail.length > 16) b.trail.shift();
+  if (sp < 12 && b.lift === 0) b.trail.length = 0;
+}
+
+// Ball vs pitch bounds: posts clang, walls bounce, goal mouths let it in.
+function bounceBall(w) {
+  const b = w.ball;
+  const inMouth = b.y > GOAL_TOP + 4 && b.y < GOAL_BOT - 4;
+  const nearPost = b.y > GOAL_TOP - 30 && b.y < GOAL_BOT + 30;
+  if (b.x - TUNE.ballRadius < FIELD.x) {
+    if (inMouth) { registerGoal(w, 1); return; } // away attacks the left goal
+    b.x = FIELD.x + TUNE.ballRadius;
+    b.vx = Math.abs(b.vx) * 0.55;
+    if (nearPost) clangPost(w);
+  }
+  if (b.x + TUNE.ballRadius > FIELD.x + FIELD.w) {
+    if (inMouth) { registerGoal(w, 0); return; } // home attacks the right goal
+    b.x = FIELD.x + FIELD.w - TUNE.ballRadius;
+    b.vx = -Math.abs(b.vx) * 0.55;
+    if (nearPost) clangPost(w);
+  }
+  if (b.y - TUNE.ballRadius < FIELD.y) {
+    b.y = FIELD.y + TUNE.ballRadius;
+    b.vy = Math.abs(b.vy) * 0.55;
+  }
+  if (b.y + TUNE.ballRadius > FIELD.y + FIELD.h) {
+    b.y = FIELD.y + FIELD.h - TUNE.ballRadius;
+    b.vy = -Math.abs(b.vy) * 0.55;
+  }
+}
+
+// Possession: nearest player inside the radius takes a loose ball. A
+// through-ball's receiver gets priority while the ball is near the run.
+function collectLooseBall(w) {
+  const b = w.ball;
+  if (b.carrier) return;
+  if (Math.hypot(b.vx, b.vy) >= 640 || b.lift >= 30) return;
+  let best = null;
+  let bestD = TUNE.possessionRadius;
+  for (const p of w.players) {
+    const d = dist(p.x, p.y, b.x, b.y);
+    if (d < bestD) { bestD = d; best = p; }
+  }
+  if (w.through && w.through.player) {
+    const rp = w.through.player;
+    if (dist(rp.x, rp.y, b.x, b.y) < TUNE.possessionRadius + 14) best = rp;
+  }
+  if (!best) return;
+  b.carrier = best;
+  best.hasBall = true;
+  b.vx = 0; b.vy = 0;
+  b.lift = 0; b.liftV = 0;
+  w.through = null;
+  if (best.team === 0) w.controlled = best;
+}
+
 // --- update -----------------------------------------------------------------
 
 export function stepWorld(w, input, dt) {
   w.time += dt;
   // Rain always falls; lightning flickers on a slow random timer.
   for (const r of w.rain) {
-    r.y += r.spd * dt; r.x -= r.spd * 0.22 * dt;
+    r.y += r.spd * dt;
+    r.x -= r.spd * 0.22 * dt;
     if (r.y > TUNE.canvasH + 20) { r.y = -20; r.x = w.rng() * (TUNE.canvasW + 100); }
     if (r.x < -20) r.x = TUNE.canvasW + 10;
   }
@@ -358,74 +551,7 @@ export function stepWorld(w, input, dt) {
     return;
   }
 
-  // Human control.
-  const c = w.controlled;
-  if (c) {
-    const mv = input ? moveDir(input) : { x: 0, y: 0 };
-    const wantSprint = input ? (input.keys.has('shift')) : false;
-    const canSprint = c.stamina > TUNE.staminaMinSprint || (c.sprinting && c.stamina > 0);
-    c.sprinting = wantSprint && canSprint && (mv.x !== 0 || mv.y !== 0);
-    if (c.sprinting) c.stamina = Math.max(0, c.stamina - TUNE.staminaDrain * dt);
-    else c.stamina = Math.min(TUNE.staminaMax, c.stamina + TUNE.staminaRegen * dt);
-    const speed = c.sprinting ? TUNE.playerSprintSpeed : TUNE.playerBaseSpeed;
-    if (mv.x !== 0 || mv.y !== 0) {
-      c.vx = lerp(c.vx, mv.x * speed, Math.min(1, dt * 10));
-      c.vy = lerp(c.vy, mv.y * speed, Math.min(1, dt * 10));
-      c.faceX = mv.x; c.faceY = mv.y;
-    } else {
-      c.vx = lerp(c.vx, 0, Math.min(1, dt * 8));
-      c.vy = lerp(c.vy, 0, Math.min(1, dt * 8));
-    }
-
-    // Pass pick: always show who a tap of Space would find.
-    w.passPick = w.ball.carrier === c ? pickReceiver(w, c) : null;
-
-    if (input && w.ball.carrier === c) {
-      // --- Space: tap = pass, hold = through-ball ---
-      const spaceDown = input.keys.has('space');
-      w.aimingThrough = spaceDown && w.spaceHeld >= TUNE.throughHoldSeconds * 0.5;
-      if (spaceDown) w.spaceHeld += dt;
-      if (w.spaceHeldPrev && !spaceDown) {
-        if (w.spaceHeld >= TUNE.throughHoldSeconds) playThroughBall(w, c);
-        else playPass(w, c);
-        w.spaceHeld = 0;
-        w.aimingThrough = false;
-      }
-      w.spaceHeldPrev = spaceDown;
-
-      // --- X / K: hold to charge the shot, release to shoot ---
-      const shootDown = input.keys.has('x') || input.keys.has('k');
-      if (shootDown) {
-        w.chargingShot = true;
-        w.shotPower = Math.min(1, w.shotPower + dt / TUNE.shootChargeSeconds);
-      }
-      if (w.shotHeldPrev && !shootDown && w.chargingShot) {
-        takeShot(w, c, undefined, undefined, Math.max(0.15, w.shotPower));
-        w.shotPower = 0;
-        w.chargingShot = false;
-      }
-      w.shotHeldPrev = shootDown;
-
-      // --- Mouse click: shoot at the point near a goal, else switch player ---
-      if (input.mouse.clicked) {
-        const mx = input.mouse.clickX, my = input.mouse.clickY;
-        const dGoal = Math.min(dist(mx, my, FIELD.x, FIELD.cy), dist(mx, my, FIELD.x + FIELD.w, FIELD.cy));
-        if (dGoal < 240) takeShot(w, c, mx, my, 0.7);
-        else handControl(w, mx, my);
-      }
-    } else {
-      w.spaceHeldPrev = false;
-      w.shotHeldPrev = false;
-      w.spaceHeld = 0;
-      w.shotPower = 0;
-      w.chargingShot = false;
-      w.aimingThrough = false;
-      if (input && input.mouse.clicked && w.ball.carrier === null) {
-        handControl(w, input.mouse.clickX, input.mouse.clickY);
-      }
-    }
-  }
-
+  driveHuman(w, input, dt);
   runAI(w, dt);
 
   // Integrate players, keep them on the pitch.
@@ -442,74 +568,23 @@ export function stepWorld(w, input, dt) {
     }
   }
 
-  // Ball: carried, or free with friction + wind + lift.
+  // Ball: carried by its carrier, or free with friction + wind + lift.
   const ball = w.ball;
   if (ball.carrier) {
     const cp = ball.carrier;
     ball.x = cp.x + cp.faceX * TUNE.dribbleOffset;
     ball.y = cp.y + cp.faceY * TUNE.dribbleOffset;
-    ball.lift = 0; ball.liftV = 0;
-    ball.vx = cp.vx; ball.vy = cp.vy;
+    ball.lift = 0;
+    ball.liftV = 0;
+    ball.vx = cp.vx;
+    ball.vy = cp.vy;
     ball.trail.push({ x: ball.x, y: ball.y });
     if (ball.trail.length > 14) ball.trail.shift();
   } else {
-    const push = windPush(w);
-    ball.vx += push.x * dt;
-    ball.vy += push.y * dt;
-    const damp = Math.exp(-TUNE.ballFriction * dt);
-    ball.vx *= damp; ball.vy *= damp;
-    const sp = Math.hypot(ball.vx, ball.vy);
-    if (sp > TUNE.ballMaxSpeed) { ball.vx *= TUNE.ballMaxSpeed / sp; ball.vy *= TUNE.ballMaxSpeed / sp; }
-    ball.x += ball.vx * dt;
-    ball.y += ball.vy * dt;
-    // Lift: gravity pulls a rising ball back to the grass.
-    ball.liftV -= TUNE.ballGravity * dt;
-    ball.lift += ball.liftV * dt;
-    if (ball.lift <= 0) { ball.lift = 0; if (ball.liftV < 0) ball.liftV = 0; }
-    ball.trail.push({ x: ball.x, y: ball.y - ball.lift });
-    if (ball.trail.length > 16) ball.trail.shift();
-    if (sp < 12 && ball.lift === 0) ball.trail.length = 0;
+    moveBallFree(w, dt);
   }
-
-  // Ball vs pitch bounds: posts clang, walls bounce, goal mouths let it in.
-  const inMouth = ball.y > GOAL_TOP + 4 && ball.y < GOAL_BOT - 4;
-  if (ball.x - TUNE.ballRadius < FIELD.x) {
-    if (inMouth) registerGoal(w, 1); // away attacks the left goal
-    else {
-      ball.x = FIELD.x + TUNE.ballRadius; ball.vx = Math.abs(ball.vx) * 0.55;
-      if (ball.y > GOAL_TOP - 30 && ball.y < GOAL_BOT + 30) clangPost(w); // rattled a post
-    }
-  }
-  if (ball.x + TUNE.ballRadius > FIELD.x + FIELD.w) {
-    if (inMouth) registerGoal(w, 0); // home attacks the right goal
-    else {
-      ball.x = FIELD.x + FIELD.w - TUNE.ballRadius; ball.vx = -Math.abs(ball.vx) * 0.55;
-      if (ball.y > GOAL_TOP - 30 && ball.y < GOAL_BOT + 30) clangPost(w);
-    }
-  }
-  if (ball.y - TUNE.ballRadius < FIELD.y) { ball.y = FIELD.y + TUNE.ballRadius; ball.vy = Math.abs(ball.vy) * 0.55; }
-  if (ball.y + TUNE.ballRadius > FIELD.y + FIELD.h) { ball.y = FIELD.y + FIELD.h - TUNE.ballRadius; ball.vy = -Math.abs(ball.vy) * 0.55; }
-
-  // Possession: nearest player inside the radius takes a loose ball.
-  // A through-ball's receiver gets priority while the ball is near the run.
-  if (!ball.carrier && Math.hypot(ball.vx, ball.vy) < 640 && ball.lift < 30) {
-    let best = null, bestD = TUNE.possessionRadius;
-    for (const p of w.players) {
-      const d = dist(p.x, p.y, ball.x, ball.y);
-      if (d < bestD) { bestD = d; best = p; }
-    }
-    if (w.through && w.through.player && dist(w.through.player.x, w.through.player.y, ball.x, ball.y) < TUNE.possessionRadius + 14) {
-      best = w.through.player;
-    }
-    if (best) {
-      ball.carrier = best;
-      best.hasBall = true;
-      ball.vx = 0; ball.vy = 0;
-      ball.lift = 0; ball.liftV = 0;
-      w.through = null;
-      if (best.team === 0) w.controlled = best;
-    }
-  }
+  bounceBall(w);
+  collectLooseBall(w);
 }
 
 function clangPost(w) {
@@ -526,7 +601,8 @@ function registerGoal(w, scoringTeam) {
   w.phaseClock = 0;
   w.announce = { text: 'GOAL!', sub: `${scoringTeam === 0 ? TUNE.teamHome.name : TUNE.teamAway.name} score — ${w.score[0]} : ${w.score[1]}`, t: 0 };
   w.crowdRush = 1;
-  w.ball.vx *= 0.25; w.ball.vy *= 0.25;
+  w.ball.vx *= 0.25;
+  w.ball.vy *= 0.25;
   if (w.ball.carrier) { w.ball.carrier.hasBall = false; w.ball.carrier = null; }
   w.through = null;
   w.passPick = null;
@@ -536,7 +612,8 @@ function registerGoal(w, scoringTeam) {
 
 // Switch human control to the home teammate nearest the clicked point.
 export function handControl(w, x, y) {
-  let best = null, bestD = Infinity;
+  let best = null;
+  let bestD = Infinity;
   for (const p of homeSide(w)) {
     if (p.gk) continue;
     const d = dist(p.x, p.y, x, y);
@@ -553,13 +630,17 @@ export function finalResult(w) {
 
 export function clockLabel(w) {
   const s = Math.max(0, Math.ceil(w.clock));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  const mm = Math.floor(s / 60);
+  const ss = String(s % 60).padStart(2, '0');
+  return `${mm}:${ss}`;
 }
 
 export function windLabel(w) {
   const deg = ((w.wind.angle * 180) / Math.PI + 360) % 360;
   const dirs = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'];
   const dir = dirs[Math.round(deg / 45) % 8];
-  const strength = w.wind.strength < 0.45 ? 'LIGHT' : w.wind.strength < 0.75 ? 'STRONG' : 'GALE';
+  let strength = 'LIGHT';
+  if (w.wind.strength >= 0.75) strength = 'GALE';
+  else if (w.wind.strength >= 0.45) strength = 'STRONG';
   return { dir, strength, angle: w.wind.angle };
 }
