@@ -5,7 +5,7 @@
 //
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 //
-// The scorer's own caps (from the bounty gate): the text cap shapes the
+// The bounty gate's own caps shape this program: the text cap shapes the
 // dossier's bytes; the other caps refuse an entry the scorer would refuse
 // (more than 4 screenshots or one over 256 KiB; more than 993 files in game/
 // or 48 MiB of game files, or a path under game/ over 1000 bytes).

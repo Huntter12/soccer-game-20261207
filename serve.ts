@@ -1,5 +1,5 @@
-// Tiny static server for local play-testing: serves game/ on http://localhost:8080.
-// Node 22, standard library only. Usage: node serve.ts
+// Local play-test server for STORMBREAK CUP v2: serves game/ on
+// http://localhost:8080. Node 22, standard library only. Usage: node serve.ts
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join, extname } from 'node:path';

@@ -1,16 +1,16 @@
-// Keyboard + mouse state. One shared object: the world reads it, the game
-// loop clears the edge-triggered keys each frame. Held keys stay in `keys`
-// so the world can measure how long X (shot charge) or Space (through-ball)
-// has been held down.
-export function createInput() {
+// Keyboard + mouse state for STORMBREAK CUP v2. One shared object: the
+// simulation reads it, the game loop clears the edge-triggered keys each
+// frame. Keys held down stay in `keys`, so the world can measure how long X
+// (shot charge) or Space (through-ball) has been held.
+export function newInput() {
   return {
-    keys: new Set(), // currently held (lowercased e.key)
-    pressed: new Set(), // pressed since the last clear (edge-triggered)
+    keys: new Set(), // currently held, lowercased e.key
+    pressed: new Set(), // pressed since the last clear, edge-triggered
     mouse: { x: 0, y: 0, down: false, clicked: false, clickX: 0, clickY: 0 },
   };
 }
 
-export function attachInput(input, canvas) {
+export function bindInput(input, canvas) {
   const keyName = (e) => {
     const k = e.key.toLowerCase();
     return k === ' ' ? 'space' : k;
@@ -40,8 +40,8 @@ export function attachInput(input, canvas) {
   window.addEventListener('mouseup', () => { input.mouse.down = false; });
 }
 
-// Movement vector from WASD / arrow keys, normalised.
-export function moveVector(input) {
+// Movement direction from WASD / arrow keys, normalised to length 1.
+export function moveDir(input) {
   let x = 0, y = 0;
   const k = input.keys;
   if (k.has('a') || k.has('arrowleft')) x -= 1;
@@ -52,7 +52,7 @@ export function moveVector(input) {
   return { x, y };
 }
 
-export function clearPressed(input) {
+export function clearEdges(input) {
   input.pressed.clear();
   input.mouse.clicked = false;
 }

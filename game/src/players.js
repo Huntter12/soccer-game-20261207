@@ -2,16 +2,16 @@
 // as a small kit figure (shirt with number, shorts, head, running legs) so
 // the game reads as soccer, not a tactics diagram, even shrunk to a contact
 // sheet. One job: turn a player state into canvas shapes.
-import { CFG, clamp } from './config.js';
+import { TUNE, clamp } from './config.js';
 
 // Draw one player as a kit figure, facing p.faceX / p.faceY.
 // `now` drives the leg cycle; `isControlled` adds the ring + marker.
-export function drawPlayer(ctx, p, team, now, isControlled) {
+export function paintPlayer(ctx, p, team, now, isControlled) {
   const t = now / 1000;
   const speed = Math.hypot(p.vx, p.vy);
   const moving = speed > 30;
   // Legs swing with the run cycle; still when standing.
-  const swing = moving ? Math.sin(p.runPhase) * 5 : 0;
+  const swing = moving ? Math.sin(p.stridePhase) * 5 : 0;
   const lean = clamp(speed / 330, 0, 1) * 3; // lean into the run
   const faceAngle = Math.atan2(p.faceY, p.faceX);
 
@@ -26,7 +26,7 @@ export function drawPlayer(ctx, p, team, now, isControlled) {
     ctx.strokeStyle = '#ffd34d';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, CFG.playerRadius + 8 + Math.sin(t * 6) * 1.5, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, TUNE.playerRadius + 8 + Math.sin(t * 6) * 1.5, 0, Math.PI * 2);
     ctx.stroke();
     ctx.fillStyle = '#ffd34d';
     ctx.beginPath();
@@ -38,7 +38,7 @@ export function drawPlayer(ctx, p, team, now, isControlled) {
   }
 
   // Goalkeeper dives stretch sideways.
-  const stretch = p.diveT > 0 ? 1.5 : 1;
+  const stretch = p.diveClock > 0 ? 1.5 : 1;
   const cx = p.x + Math.cos(faceAngle) * lean;
   const cy = p.y;
 
@@ -59,7 +59,7 @@ export function drawPlayer(ctx, p, team, now, isControlled) {
 
   // Shirt: team colour, trimmed, with the number on the chest.
   // Goalkeepers wear bright yellow so they read instantly.
-  const shirt = p.gk ? CFG.keeperColour : team.colour;
+  const shirt = p.gk ? TUNE.keeperColour : team.colour;
   const numberColour = p.gk ? '#1a1d22' : (p.team === 0 ? '#06283a' : '#ffd9a8');
   ctx.save();
   ctx.translate(cx, cy - 4);
@@ -115,7 +115,7 @@ export function drawPlayer(ctx, p, team, now, isControlled) {
     ctx.strokeStyle = p.stamina < 20 ? '#ff5252' : '#ffd34d';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, CFG.playerRadius + 13, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * p.stamina) / 100);
+    ctx.arc(p.x, p.y, TUNE.playerRadius + 13, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * p.stamina) / 100);
     ctx.stroke();
   }
 }

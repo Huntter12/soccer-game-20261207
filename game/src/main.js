@@ -1,10 +1,10 @@
-// STORMBREAK CUP v2 — game loop and wiring: input -> world -> render -> audio.
+// STORMBREAK CUP v2 — game loop and wiring: input -> world -> paint -> audio.
 // State machine: title -> kickoff -> play -> goal -> play ... -> fulltime.
-import { createInput, attachInput, clearPressed } from './input.js';
-import { createWorld, startMatch, updateWorld, resetKickoff } from './world.js';
-import { render } from './render.js';
-import { ensureAudio, sfx } from './audio.js';
-import { stageShot } from './shots.js';
+import { newInput, bindInput, clearEdges } from './input.js';
+import { newWorld, beginMatch, stepWorld, setupKickoff } from './world.js';
+import { paint } from './render.js';
+import { initAudio, sfx } from './audio.js';
+import { stageFrame } from './shots.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -12,9 +12,9 @@ const params = new URLSearchParams(location.search);
 const seed = parseInt(params.get('seed') || '1', 10) || 1;
 const shotName = params.get('shot');
 
-const input = createInput();
-attachInput(input, canvas);
-const world = createWorld(seed);
+const input = newInput();
+bindInput(input, canvas);
+const world = newWorld(seed);
 
 // Sound hooks: watch the world's counters each frame.
 let lastPostHits = 0;
@@ -23,8 +23,8 @@ let lastPasses = 0;
 let lastShots = 0;
 
 if (shotName) {
-  stageShot(world, shotName);
-  // One render pass is enough for a screenshot, but keep rendering so the
+  stageFrame(world, shotName);
+  // One paint pass is enough for a screenshot, but keep painting so the
   // rain/crowd animation settles before the capture.
 } else {
   world.phase = 'title';
@@ -34,50 +34,50 @@ function frame(now) {
   const dt = Math.min(0.05, (now - (frame.last || now)) / 1000 || 0.016);
   frame.last = now;
 
-  if (!world.frozen) {
+  if (!world.still) {
     // Title-screen start.
     if (world.phase === 'title' && (input.pressed.has('enter') || input.mouse.clicked)) {
-      ensureAudio();
+      initAudio();
       sfx.click();
-      startMatch(world);
+      beginMatch(world);
       sfx.whistle(false);
     }
     // Full-time restart.
     if (world.phase === 'fulltime' && (input.pressed.has('r') || input.mouse.clicked)) {
-      ensureAudio();
-      startMatch(world);
+      initAudio();
+      beginMatch(world);
       sfx.whistle(false);
     }
     // Mouse click anywhere also unlocks audio on first interaction.
-    if (input.mouse.clicked) ensureAudio();
+    if (input.mouse.clicked) initAudio();
 
     const prevScore = world.score[0] + world.score[1];
-    updateWorld(world, input, dt);
+    stepWorld(world, input, dt);
 
     // Sound events detected from state changes.
     if (world.score[0] + world.score[1] > prevScore) { sfx.cheer(); sfx.whistle(false); }
     if (world.phase === 'fulltime' && lastPhase !== 'fulltime') sfx.whistle(true);
     if (world.phase === 'kickoff' && lastPhase === 'goal') sfx.whistle(false);
-    if ((world.postHit || 0) > lastPostHits) sfx.post();
+    if ((world.postHits || 0) > lastPostHits) sfx.post();
     if (world.stats.passes > lastPasses) {
       if (world.through) sfx.through();
       else sfx.pass();
     }
     if (world.stats.shots > lastShots) {
-      sfx.powerShot(world.lastShotPower ?? 0.7);
-      sfx.kick(world.lastShotPower ?? 0.7);
+      sfx.powerShot(world.lastPower ?? 0.7);
+      sfx.kick(world.lastPower ?? 0.7);
     }
-    lastPostHits = world.postHit || 0;
+    lastPostHits = world.postHits || 0;
     lastPhase = world.phase;
     lastPasses = world.stats.passes;
     lastShots = world.stats.shots;
   }
 
-  render(ctx, world, now);
-  clearPressed(input);
+  paint(ctx, world, now);
+  clearEdges(input);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
 // Expose the world for headless play-testing (keyboard/mouse via CDP).
-window.__game = { world, input, startMatch, resetKickoff };
+window.__game = { world, input, beginMatch, setupKickoff };

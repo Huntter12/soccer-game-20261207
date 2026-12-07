@@ -1,34 +1,38 @@
-// STORMBREAK CUP v2 — tuning. Every number the match runs on lives here,
-// so the game can be retuned without touching the simulation or the drawing.
-export const CFG = {
+// STORMBREAK CUP v2 — match tuning. One table holds every number the game
+// runs on: pitch geometry, team kits, movement, ball flight, wind, timings.
+// Retune the match by editing this file alone; the simulation and the
+// painter never hard-code a number that belongs here.
+export const TUNE = {
+  // Canvas and pitch. The HUD lives above the pitch, the stands above/below.
   canvasW: 1280,
   canvasH: 720,
-
-  // Pitch rectangle on the canvas (HUD sits above it, crowd strips top/bottom).
   pitchX: 40,
   pitchY: 96,
   pitchW: 1200,
   pitchH: 568,
 
-  goalMouth: 150, // height of the goal mouth, centred on the pitch
-  goalDepth: 26, // how deep the net sticks out past the goal line
+  goalMouth: 150, // mouth height, centred on the pitch's middle line
+  goalDepth: 26, // net depth sticking out past each goal line
 
-  matchSeconds: 180, // 3:00 on the clock
+  matchSeconds: 180, // three minutes on the clock
 
+  // The two sides. Keepers wear yellow on both teams so they read instantly.
   teamHome: { name: 'GALE RUNNERS', short: 'GALE', colour: '#38b6e8', trim: '#eaf7ff', kit: 'sky-blue' },
   teamAway: { name: 'THUNDERHEADS', short: 'THUN', colour: '#2b2f36', trim: '#ff8c1a', kit: 'charcoal + orange' },
-  keeperColour: '#ffd34d', // goalkeepers wear bright yellow so they read instantly
+  keeperColour: '#ffd34d',
 
+  // Players.
   playerRadius: 15,
-  playerBaseSpeed: 235, // px/s
-  playerSprintSpeed: 330,
+  playerBaseSpeed: 235, // px/s on the run
+  playerSprintSpeed: 330, // px/s while sprinting
   playerAccel: 1400,
   staminaMax: 100,
-  staminaDrain: 34, // per second of sprinting
-  staminaRegen: 16, // per second while not sprinting
-  staminaMinSprint: 12, // need this much to start a sprint
+  staminaDrain: 34, // lost per sprinting second
+  staminaRegen: 16, // regained per resting second
+  staminaMinSprint: 12, // minimum stamina to start a sprint
 
-  ballRadius: 13, // v2: bigger, so the ball reads at speed on a shrunk screenshot
+  // The ball. v2 makes it bigger (13) so it reads at speed on a small shot.
+  ballRadius: 13,
   ballFriction: 0.55, // exponential damping per second on a free ball
   ballMaxSpeed: 980,
   ballGravity: 520, // px/s^2 pulling a lifted ball back to the grass
@@ -38,21 +42,22 @@ export const CFG = {
   shootMaxSpeed: 1000, // a fully charged shot
   shootChargeSeconds: 0.9, // hold X this long for full power
   throughHoldSeconds: 0.3, // hold Space at least this long for a through-ball
-  possessionRadius: 26, // how close a player must be to take the ball
-  dribbleOffset: 22, // ball sits this far ahead of its carrier
+  possessionRadius: 26, // how close a player must be to take a loose ball
+  dribbleOffset: 22, // the ball rides this far ahead of its carrier
 
-  aiPressRadius: 320, // opponents inside this of the carrier press
+  // Opponents and weather.
+  aiPressRadius: 320, // defenders inside this of the carrier press
   aiReaction: 0.12, // seconds between AI steering decisions
-
-  windChangeSeconds: 8,
+  windChangeSeconds: 8, // a gust holds this long before it shifts
   windMax: 130, // px/s^2 push on a free ball at full strength
 
+  // Match flow timings.
   goalBannerSeconds: 2.6, // GOAL! banner + celebration before kickoff
   kickoffPauseSeconds: 0.9, // whistle pause after kickoff before play resumes
 };
 
-// Deterministic RNG (mulberry32) so screenshot states are reproducible.
-export function makeRng(seed) {
+// Deterministic RNG (mulberry32) so staged screenshot states reproduce.
+export function seededRng(seed) {
   let a = seed >>> 0;
   return function rng() {
     a |= 0; a = (a + 0x6d2b79f5) | 0;

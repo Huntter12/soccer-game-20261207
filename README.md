@@ -4,7 +4,7 @@
 
 # STORMBREAK CUP — v2
 
-A night match played through a storm on a floodlit clifftop pitch. The Gale Runners (sky blue) take on the Thunderheads (charcoal and orange) in a 5-a-side, 3-minute match where wind gusts bend long shots, stamina decides who can still sprint in the final minute, and the crowd erupts — confetti and all — every time the net ripples.
+A night match through a storm on a floodlit clifftop pitch. The Gale Runners (sky blue) meet the Thunderheads (charcoal and orange) in a 5-a-side, 3-minute match where wind gusts bend long shots, stamina decides who can still sprint in the final minute, and the crowd erupts — confetti and all — every time the net ripples.
 
 v2 makes the depth visible: every player is a drawn kit figure, the ball is bigger with a real motion trail and rising shots that lift off the grass, a dotted pass lane always shows who your pass will find, holding Space plays a through-ball into a sprinting teammate's run, holding X charges a power shot, and the two defenders pressing you are marked in red. Shape the move, then pick your moment.
 
