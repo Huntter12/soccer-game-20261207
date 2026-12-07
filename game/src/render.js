@@ -1,8 +1,11 @@
-// STORMBREAK CUP — renderer: everything drawn on the canvas. Pitch markings,
-// goals + nets, players, ball + trail, HUD (scoreboard, clock, wind, stamina),
-// crowd, rain, lightning, banners, title / full-time panels.
+// STORMBREAK CUP v2 — renderer: everything drawn on the canvas. Pitch
+// markings, goals + nets, kit-figure players, big ball + trail + lift, the
+// visible depth overlays (pass lane, through-ball run arrow, shot power
+// meter, pressing markers), HUD (scoreboard, clock, wind, stamina), the
+// crowd that erupts on a goal, rain, lightning, banners, title/full-time.
 import { CFG, clamp, lerp } from './config.js';
 import { PITCH, clockText, resultText, windText } from './world.js';
+import { drawPlayer } from './players.js';
 
 const { pitchX, pitchY, pitchW, pitchH } = CFG;
 const GOAL_TOP = PITCH.cy - CFG.goalMouth / 2;
@@ -13,8 +16,10 @@ export function render(ctx, w, now) {
   drawCrowd(ctx, w, now, 'top');
   drawPitch(ctx, w, now);
   drawGoals(ctx, w);
+  drawDepthOverlays(ctx, w, now); // pass lane / run arrow / press marks, under players
   drawPlayers(ctx, w, now);
   drawBall(ctx, w); // ball on top so it never hides behind its carrier
+  drawShotMeter(ctx, w, now);
   drawCrowd(ctx, w, now, 'bottom');
   drawRain(ctx, w, now);
   drawLightning(ctx, w);
@@ -49,19 +54,47 @@ function drawSky(ctx, w, now) {
   }
 }
 
+// One crowd figure: a head + body. When the crowd is excited the figure
+// stands tall with both arms raised; otherwise it sits and bobs gently.
+function crowdFigure(ctx, x, y, hue, excite, t, i) {
+  const stand = excite > 0.15;
+  const jump = stand ? Math.abs(Math.sin(t * 9 + i * 1.7)) * 12 * excite : 0;
+  const bob = stand ? 0 : Math.sin(t * 2 + i) * 1.2;
+  const yy = y - jump + bob;
+  const bodyH = stand ? 15 : 8;
+  ctx.fillStyle = `hsl(${hue}, 65%, ${52 + (i % 3) * 8}%)`;
+  // Body.
+  ctx.fillRect(x - 4.5, yy - bodyH + 4, 9, bodyH);
+  // Head.
+  ctx.beginPath();
+  ctx.arc(x, yy - bodyH, 4.4, 0, Math.PI * 2);
+  ctx.fill();
+  if (stand) {
+    // Raised arms.
+    ctx.strokeStyle = `hsl(${hue}, 65%, ${52 + (i % 3) * 8}%)`;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(x - 4, yy - bodyH + 6);
+    ctx.lineTo(x - 9, yy - bodyH - 4);
+    ctx.moveTo(x + 4, yy - bodyH + 6);
+    ctx.lineTo(x + 9, yy - bodyH - 4);
+    ctx.stroke();
+  }
+}
+
 function crowdRow(ctx, w, now, y, count, seedOff) {
   const t = now / 1000;
+  // The wave: a travelling bump in excitement across the stand.
+  const wave = (i) => {
+    if (w.crowdExcite < 0.4) return 0;
+    const ph = (i / count) * Math.PI * 2 - t * 3;
+    return Math.max(0, Math.sin(ph)) * 0.6;
+  };
   for (let i = 0; i < count; i++) {
     const x = 24 + ((i + 0.5) / count) * (CFG.canvasW - 48);
     const hue = (i * 137 + seedOff) % 360;
-    const jump = w.crowdExcite > 0.15 ? Math.abs(Math.sin(t * 9 + i * 1.7)) * 10 * w.crowdExcite : 0;
-    const bob = Math.sin(t * 2 + i) * 1.2;
-    ctx.fillStyle = `hsl(${hue}, 65%, ${52 + (i % 3) * 8}%)`;
-    ctx.beginPath();
-    ctx.arc(x, y - jump + bob, 4.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    ctx.fillRect(x - 4.2, y + 2 - jump + bob, 8.4, 5);
+    const excite = clamp(w.crowdExcite + wave(i), 0, 1);
+    crowdFigure(ctx, x, y, hue, excite, t, i);
   }
 }
 
@@ -69,13 +102,13 @@ function drawCrowd(ctx, w, now, where) {
   if (where === 'top') {
     ctx.fillStyle = '#141a30';
     ctx.fillRect(0, 62, CFG.canvasW, 34);
-    crowdRow(ctx, w, now, 82, 72, 0);
-    crowdRow(ctx, w, now, 92, 72, 40);
+    crowdRow(ctx, w, now, 84, 72, 0);
+    crowdRow(ctx, w, now, 94, 72, 40);
   } else {
     ctx.fillStyle = '#141a30';
     ctx.fillRect(0, 664, CFG.canvasW, 56);
-    crowdRow(ctx, w, now, 686, 72, 80);
-    crowdRow(ctx, w, now, 698, 72, 120);
+    crowdRow(ctx, w, now, 688, 72, 80);
+    crowdRow(ctx, w, now, 700, 72, 120);
     // Ad boards under the bottom stand.
     ctx.fillStyle = '#0d2b4d';
     ctx.fillRect(0, 706, CFG.canvasW, 14);
@@ -186,92 +219,177 @@ function drawGoals(ctx, w) {
   }
 }
 
-function drawPlayers(ctx, w, now) {
+// --- visible depth overlays -------------------------------------------------
+// Everything in here is a mechanic the player can see: the pass lane to the
+// chosen receiver, the through-ball run arrow, and the pressing defenders.
+// Drawn under the players so the figures stay on top of the lines.
+function drawDepthOverlays(ctx, w, now) {
   const t = now / 1000;
-  for (const p of w.players) {
-    const team = p.team === 0 ? CFG.teamHome : CFG.teamAway;
-    const isControlled = p === w.controlled && w.phase !== 'title';
-    // Shadow.
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    ctx.beginPath();
-    ctx.ellipse(p.x, p.y + CFG.playerRadius * 0.9, 14, 5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Control ring + facing tick.
-    if (isControlled) {
+  if (w.phase !== 'play') return;
+  const carrier = w.ball.carrier;
+
+  if (carrier) {
+    // Pressing markers: red chevrons above the defenders lunging at the carrier.
+    for (const d of w.pressers) {
+      const bob = Math.sin(t * 10) * 2;
+      ctx.fillStyle = '#ff5252';
+      ctx.beginPath();
+      ctx.moveTo(d.x, d.y - 40 + bob);
+      ctx.lineTo(d.x - 7, d.y - 50 + bob);
+      ctx.lineTo(d.x + 7, d.y - 50 + bob);
+      ctx.closePath();
+      ctx.fill();
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('PRESS', d.x, d.y - 54 + bob);
+    }
+
+    // Pass lane: dotted line from the carrier to the chosen receiver, ring on them.
+    const target = w.passTarget;
+    if (target && target !== carrier) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,211,77,0.85)';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([2, 9]);
+      ctx.lineDashOffset = -t * 30; // marching ants: the lane travels
+      ctx.beginPath();
+      ctx.moveTo(carrier.x, carrier.y);
+      ctx.lineTo(target.x, target.y);
+      ctx.stroke();
+      ctx.restore();
       ctx.strokeStyle = '#ffd34d';
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, CFG.playerRadius + 7 + Math.sin(t * 6) * 1.5, 0, Math.PI * 2);
+      ctx.arc(target.x, target.y, CFG.playerRadius + 9 + Math.sin(t * 5) * 2, 0, Math.PI * 2);
       ctx.stroke();
       ctx.fillStyle = '#ffd34d';
-      ctx.beginPath();
-      ctx.moveTo(p.x, p.y - CFG.playerRadius - 16);
-      ctx.lineTo(p.x - 6, p.y - CFG.playerRadius - 26);
-      ctx.lineTo(p.x + 6, p.y - CFG.playerRadius - 26);
-      ctx.closePath();
-      ctx.fill();
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('PASS', target.x, target.y - 30);
     }
-    // Dive: goalkeeper stretches sideways.
-    const stretch = p.diveT > 0 ? 1.5 : 1;
-    // Body.
-    ctx.fillStyle = team.colour;
-    ctx.strokeStyle = team.trim;
-    ctx.lineWidth = 2;
+  }
+
+  // Through-ball: while Space is held, a run arrow shows where the receiver
+  // will sprint; once released, the arrow follows the live through-ball.
+  // This runs even with no carrier, since the ball is in flight then.
+  const target = w.passTarget;
+  const runTarget = w.throughAim && carrier && target
+    ? { tx: clamp(target.x + (carrier.team === 0 ? 110 : -110), PITCH.x + 20, PITCH.x + PITCH.w - 20), ty: target.y, player: target }
+    : w.through;
+  if (runTarget && runTarget.player) {
+    const p = runTarget.player;
+    const dx = runTarget.tx - p.x, dy = runTarget.ty - p.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const ax = p.x + (dx / d) * 36, ay = p.y + (dy / d) * 36;
+    const bx = p.x + (dx / d) * 78, by = p.y + (dy / d) * 78;
+    // Yellow arrow with a dark under-stroke: green vanishes on green grass.
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(6,12,28,0.9)';
+    ctx.lineWidth = 9;
     ctx.beginPath();
-    ctx.ellipse(p.x, p.y, CFG.playerRadius * stretch, CFG.playerRadius / stretch, 0, 0, Math.PI * 2);
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(bx, by);
+    ctx.stroke();
+    ctx.strokeStyle = '#ffd34d';
+    ctx.fillStyle = '#ffd34d';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(bx, by);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(bx, by);
+    ctx.lineTo(bx - (dx / d) * 16 - (dy / d) * 8, by - (dy / d) * 16 + (dx / d) * 8);
+    ctx.lineTo(bx - (dx / d) * 16 + (dy / d) * 8, by - (dy / d) * 16 - (dx / d) * 8);
+    ctx.closePath();
     ctx.fill();
-    ctx.stroke();
-    // Kit number.
-    ctx.fillStyle = p.team === 0 ? '#06283a' : '#ffd9a8';
-    ctx.font = 'bold 13px sans-serif';
+    // Label on a dark pill so it reads on the grass.
+    const label = w.throughAim ? 'THROUGH!' : 'RUN!';
+    ctx.font = 'bold 12px sans-serif';
+    const tw = ctx.measureText(label).width;
+    ctx.fillStyle = 'rgba(6,12,28,0.9)';
+    roundRect(ctx, bx - tw / 2 - 6, by - 26, tw + 12, 18, 9);
+    ctx.fill();
+    ctx.fillStyle = '#ffd34d';
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(String(p.idx + 1), p.x, p.y + 0.5);
-    // Facing tick.
-    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(p.x, p.y);
-    ctx.lineTo(p.x + p.faceX * (CFG.playerRadius + 5), p.y + p.faceY * (CFG.playerRadius + 5));
-    ctx.stroke();
-    // Stamina arc over the controlled player when sprinting low.
-    if (isControlled && p.stamina < 45) {
-      ctx.strokeStyle = p.stamina < 20 ? '#ff5252' : '#ffd34d';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, CFG.playerRadius + 12, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * p.stamina) / 100);
-      ctx.stroke();
-    }
+    ctx.fillText(label, bx, by - 13);
+    ctx.restore();
+  }
+}
+
+function drawPlayers(ctx, w, now) {
+  for (const p of w.players) {
+    const team = p.team === 0 ? CFG.teamHome : CFG.teamAway;
+    const isControlled = p === w.controlled && w.phase !== 'title';
+    drawPlayer(ctx, p, team, now, isControlled);
   }
 }
 
 function drawBall(ctx, w) {
   const b = w.ball;
-  // Motion trail.
+  // Motion trail: fading white ghosts behind the ball.
   for (let i = 0; i < b.trail.length; i++) {
     const pt = b.trail[i];
-    const a = (i / b.trail.length) * 0.45;
-    ctx.fillStyle = `rgba(255,255,255,${a.toFixed(2)})`;
+    const f = i / b.trail.length;
+    ctx.fillStyle = `rgba(255,255,255,${(f * 0.5).toFixed(2)})`;
     ctx.beginPath();
-    ctx.arc(pt.x, pt.y, CFG.ballRadius * (0.4 + 0.6 * (i / b.trail.length)), 0, Math.PI * 2);
+    ctx.arc(pt.x, pt.y, CFG.ballRadius * (0.35 + 0.65 * f), 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  // Shadow stays on the grass while the ball lifts.
+  const lift = b.z || 0;
+  const scale = 1 + lift / 220;
+  ctx.fillStyle = `rgba(0,0,0,${(0.35 * Math.max(0.4, 1 - lift / 200)).toFixed(2)})`;
   ctx.beginPath();
-  ctx.ellipse(b.x, b.y + CFG.ballRadius + 3, 10, 4, 0, 0, Math.PI * 2);
+  ctx.ellipse(b.x, b.y + CFG.ballRadius + 3, 11, 4.5, 0, 0, Math.PI * 2);
   ctx.fill();
-  // Ball: white with black pentagon patches so it reads at speed.
+  // Ball: white with black pentagon patches so it reads at speed; it grows
+  // slightly as it rises, so a shot visibly lifts off the grass.
+  const by = b.y - lift;
   ctx.fillStyle = '#ffffff';
   ctx.strokeStyle = '#111';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.arc(b.x, b.y, CFG.ballRadius, 0, Math.PI * 2);
+  ctx.arc(b.x, by, CFG.ballRadius * scale, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = '#111';
-  ctx.beginPath(); ctx.arc(b.x, b.y, 3.2, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(b.x - 5, b.y - 4, 2, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(b.x + 5, b.y + 4, 2, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(b.x, by, 3.6 * scale, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(b.x - 5.5 * scale, by - 4.5 * scale, 2.2 * scale, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(b.x + 5.5 * scale, by + 4.5 * scale, 2.2 * scale, 0, Math.PI * 2); ctx.fill();
+}
+
+// Shot power meter: a charging bar above the carrier while X is held.
+function drawShotMeter(ctx, w, now) {
+  if (!w.shotCharging || !w.ball.carrier) return;
+  const c = w.ball.carrier;
+  const charge = clamp(w.shotCharge, 0, 1);
+  const bw = 72, bh = 10;
+  const bx = c.x - bw / 2, by = c.y - 58;
+  const pulse = 0.75 + Math.sin(now / 90) * 0.25;
+  ctx.fillStyle = 'rgba(6,12,28,0.85)';
+  roundRect(ctx, bx - 3, by - 3, bw + 6, bh + 6, 5);
+  ctx.fill();
+  ctx.fillStyle = '#233';
+  ctx.fillRect(bx, by, bw, bh);
+  ctx.fillStyle = charge < 0.5 ? '#ffd34d' : charge < 0.85 ? '#ff8c1a' : '#ff5252';
+  ctx.fillRect(bx, by, bw * charge, bh);
+  ctx.fillStyle = `rgba(255,255,255,${pulse.toFixed(2)})`;
+  ctx.font = 'bold 11px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(charge > 0.85 ? 'POWER SHOT!' : 'SHOT', c.x, by - 8);
+  // Aim line toward the goal the carrier attacks while charging.
+  const goalX = c.team === 0 ? PITCH.x + PITCH.w : PITCH.x;
+  ctx.save();
+  ctx.strokeStyle = `rgba(255,82,82,${(0.35 + charge * 0.4).toFixed(2)})`;
+  ctx.lineWidth = 2;
+  ctx.setLineDash([6, 6]);
+  ctx.beginPath();
+  ctx.moveTo(c.x, c.y);
+  ctx.lineTo(lerp(c.x, goalX, 0.35), lerp(c.y, PITCH.cy, 0.35));
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawRain(ctx, w, now) {
@@ -356,7 +474,7 @@ function drawHUD(ctx, w, now) {
   ctx.fillStyle = '#cfeaff';
   ctx.font = 'bold 12px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('WASD move  •  Space pass  •  X shoot  •  Click: shoot / switch player', CFG.canvasW - 258, 692);
+  ctx.fillText('WASD move  •  Space pass (hold = through-ball)  •  Hold X = power shot', CFG.canvasW - 258, 692);
 }
 
 function drawWindArrow(ctx, x, y, angle, strength) {
@@ -412,8 +530,8 @@ function drawGoalBanner(ctx, w, now) {
   ctx.font = 'bold 20px sans-serif';
   ctx.fillText(w.banner ? w.banner.sub : '', 0, 44);
   ctx.restore();
-  // Confetti.
-  for (let i = 0; i < 90; i++) {
+  // Confetti burst, falling over the pitch.
+  for (let i = 0; i < 140; i++) {
     const seed = i * 97.3;
     const fx = (seed * 7.7) % CFG.canvasW;
     const fy = ((seed * 3.1 + t * 260) % 420) + 120;
@@ -438,9 +556,9 @@ function drawTitle(ctx, w, now) {
   ctx.fillText('A night match on a floodlit clifftop pitch — played through the storm.', CFG.canvasW / 2, 302);
   ctx.fillStyle = '#eaf7ff';
   ctx.font = 'bold 20px sans-serif';
-  ctx.fillText('WASD / arrows — move      Space — pass      X — shoot      Shift — sprint', CFG.canvasW / 2, 368);
-  ctx.fillText('Mouse click — shoot at the point, or switch to the nearest teammate', CFG.canvasW / 2, 400);
-  ctx.fillText('Wind gusts bend long shots. First to the final whistle wins.', CFG.canvasW / 2, 432);
+  ctx.fillText('WASD / arrows — move      Space — pass (hold for a through-ball)', CFG.canvasW / 2, 368);
+  ctx.fillText('Hold X — charge a power shot      Shift — sprint      Click — shoot / switch', CFG.canvasW / 2, 400);
+  ctx.fillText('Wind gusts bend long shots. Shape the move, then pick your moment.', CFG.canvasW / 2, 432);
   const pulse = 0.65 + Math.sin(now / 280) * 0.35;
   ctx.fillStyle = `rgba(255,211,77,${pulse.toFixed(2)})`;
   ctx.font = 'bold 30px sans-serif';

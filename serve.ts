@@ -22,4 +22,4 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(8080, () => console.log('STORMBREAK CUP at http://localhost:8080'));
+server.listen(8080, () => console.log('STORMBREAK CUP v2 at http://localhost:8080'));

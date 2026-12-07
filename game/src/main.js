@@ -1,6 +1,5 @@
-// STORMBREAK CUP — game loop and wiring: input -> world -> render -> audio.
+// STORMBREAK CUP v2 — game loop and wiring: input -> world -> render -> audio.
 // State machine: title -> kickoff -> play -> goal -> play ... -> fulltime.
-import { CFG } from './config.js';
 import { createInput, attachInput, clearPressed } from './input.js';
 import { createWorld, startMatch, updateWorld, resetKickoff } from './world.js';
 import { render } from './render.js';
@@ -20,7 +19,8 @@ const world = createWorld(seed);
 // Sound hooks: watch the world's counters each frame.
 let lastPostHits = 0;
 let lastPhase = world.phase;
-let lastScore = [0, 0];
+let lastPasses = 0;
+let lastShots = 0;
 
 if (shotName) {
   stageShot(world, shotName);
@@ -59,9 +59,18 @@ function frame(now) {
     if (world.phase === 'fulltime' && lastPhase !== 'fulltime') sfx.whistle(true);
     if (world.phase === 'kickoff' && lastPhase === 'goal') sfx.whistle(false);
     if ((world.postHit || 0) > lastPostHits) sfx.post();
+    if (world.stats.passes > lastPasses) {
+      if (world.through) sfx.through();
+      else sfx.pass();
+    }
+    if (world.stats.shots > lastShots) {
+      sfx.powerShot(world.lastShotPower ?? 0.7);
+      sfx.kick(world.lastShotPower ?? 0.7);
+    }
     lastPostHits = world.postHit || 0;
     lastPhase = world.phase;
-    lastScore = [...world.score];
+    lastPasses = world.stats.passes;
+    lastShots = world.stats.shots;
   }
 
   render(ctx, world, now);

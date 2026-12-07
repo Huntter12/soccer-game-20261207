@@ -1,8 +1,7 @@
 // Synthesized sounds only (WebAudio, no audio files): kick thump, referee
-// whistle, crowd cheer. AudioContext is created lazily on the first user
-// gesture so browsers never block it.
+// whistle, crowd cheer, rising shot whistle. The AudioContext is created
+// lazily on the first user gesture so browsers never block it.
 let ctx = null;
-let crowdGain = null;
 
 export function ensureAudio() {
   if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
@@ -49,6 +48,14 @@ export const sfx = {
     noiseBurst(0.06, 0.25 * power, 900);
   },
   pass() { tone(180, 0.08, 'sine', 0.3, 0, 90); },
+  through() { // through-ball: two rising blips, a pass with intent
+    tone(220, 0.07, 'sine', 0.3, 0, 330);
+    tone(330, 0.07, 'sine', 0.3, 0.07, 440);
+  },
+  powerShot(power) { // charged shot: a rising whistle that follows the power
+    tone(300 + power * 500, 0.35, 'sawtooth', 0.10, 0, 900 + power * 700);
+    noiseBurst(0.12, 0.3 * power, 1200);
+  },
   post() { // goalpost clang: metallic ring
     tone(1244, 0.35, 'square', 0.12);
     tone(1866, 0.28, 'square', 0.07, 0.01);

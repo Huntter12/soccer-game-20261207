@@ -1,5 +1,5 @@
-// STORMBREAK CUP — tuning. All numbers live here so the match can be retuned
-// without touching the simulation or the renderer.
+// STORMBREAK CUP v2 — tuning. Every number the match runs on lives here,
+// so the game can be retuned without touching the simulation or the drawing.
 export const CFG = {
   canvasW: 1280,
   canvasH: 720,
@@ -17,6 +17,7 @@ export const CFG = {
 
   teamHome: { name: 'GALE RUNNERS', short: 'GALE', colour: '#38b6e8', trim: '#eaf7ff', kit: 'sky-blue' },
   teamAway: { name: 'THUNDERHEADS', short: 'THUN', colour: '#2b2f36', trim: '#ff8c1a', kit: 'charcoal + orange' },
+  keeperColour: '#ffd34d', // goalkeepers wear bright yellow so they read instantly
 
   playerRadius: 15,
   playerBaseSpeed: 235, // px/s
@@ -27,13 +28,18 @@ export const CFG = {
   staminaRegen: 16, // per second while not sprinting
   staminaMinSprint: 12, // need this much to start a sprint
 
-  ballRadius: 9,
+  ballRadius: 13, // v2: bigger, so the ball reads at speed on a shrunk screenshot
   ballFriction: 0.55, // exponential damping per second on a free ball
   ballMaxSpeed: 980,
+  ballGravity: 520, // px/s^2 pulling a lifted ball back to the grass
   passSpeed: 560,
-  shootSpeed: 820,
-  possessionRadius: 24, // how close a player must be to take the ball
-  dribbleOffset: 20, // ball sits this far ahead of its carrier
+  throughSpeed: 640, // through-balls are hit harder, into space
+  shootMinSpeed: 520, // a tapped shot
+  shootMaxSpeed: 1000, // a fully charged shot
+  shootChargeSeconds: 0.9, // hold X this long for full power
+  throughHoldSeconds: 0.3, // hold Space at least this long for a through-ball
+  possessionRadius: 26, // how close a player must be to take the ball
+  dribbleOffset: 22, // ball sits this far ahead of its carrier
 
   aiPressRadius: 320, // opponents inside this of the carrier press
   aiReaction: 0.12, // seconds between AI steering decisions

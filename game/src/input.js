@@ -1,8 +1,10 @@
-// Keyboard + mouse state. One shared object; the world reads it, the game
-// loop clears the edge-triggered keys each frame.
+// Keyboard + mouse state. One shared object: the world reads it, the game
+// loop clears the edge-triggered keys each frame. Held keys stay in `keys`
+// so the world can measure how long X (shot charge) or Space (through-ball)
+// has been held down.
 export function createInput() {
   return {
-    keys: new Set(), // currently held (lowercased e.key / e.code fallbacks)
+    keys: new Set(), // currently held (lowercased e.key)
     pressed: new Set(), // pressed since the last clear (edge-triggered)
     mouse: { x: 0, y: 0, down: false, clicked: false, clickX: 0, clickY: 0 },
   };

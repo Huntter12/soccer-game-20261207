@@ -1,4 +1,4 @@
-// STORMBREAK CUP — entry hand-in for make.fun best-soccer-game-20261207-1600.
+// STORMBREAK CUP v2 — entry hand-in for make.fun best-soccer-game-20261207-1600.
 // Node 22, standard library only. Copies game/ and screenshots/ from beside
 // this file into /output (or $MAKEFUN_OUTPUT_DIR outside the grader) and
 // writes /output/dossier.json with the vendored make.fun library.
