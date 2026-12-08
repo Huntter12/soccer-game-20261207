@@ -1,9 +1,10 @@
-// STORMBREAK CUP v2 — match tuning. One table holds every number the game
-// runs on: pitch geometry, team kits, movement, ball flight, wind, timings.
-// Retune the match by editing this file alone; the simulation and the
-// painter never hard-code a number that belongs here.
-export const TUNE = {
-  // Canvas and pitch. The HUD lives above the pitch, the stands above/below.
+// STORMBREAK CUP v3 — derby tuning. Every number the match runs on lives
+// in this one table: pitch shape, club kits, movement, ball flight, wind,
+// set pieces, golden goal, the shootout, and the story clock. Retune the
+// derby by editing this file alone; the simulation and the painter never
+// hard-code a number that belongs here.
+export const MATCH = {
+  // Canvas and pitch. The HUD sits above the pitch, the stands above/below.
   canvasW: 1280,
   canvasH: 720,
   pitchX: 40,
@@ -14,12 +15,26 @@ export const TUNE = {
   goalMouth: 150, // mouth height, centred on the pitch's middle line
   goalDepth: 26, // net depth sticking out past each goal line
 
-  matchSeconds: 180, // three minutes on the clock
+  matchSeconds: 180, // three minutes of regulation
+  overtimeSeconds: 60, // golden-goal overtime: next goal wins the derby
+  shootoutKicks: 3, // kicks each before sudden death
+  lastAttackSeconds: 60, // final minute of regulation: LAST ATTACK
+  minuteBase: 87, // the story clock opens at 87:00, so 89:00 is the finale
 
-  // The two sides. Keepers wear yellow on both teams so they read instantly.
-  teamHome: { name: 'GALE RUNNERS', short: 'GALE', colour: '#38b6e8', trim: '#eaf7ff', kit: 'sky-blue' },
-  teamAway: { name: 'THUNDERHEADS', short: 'THUN', colour: '#2b2f36', trim: '#ff8c1a', kit: 'charcoal + orange' },
+  // The two derby clubs. Keepers wear yellow on both sides so they read.
+  home: { name: 'GALE RUNNERS', short: 'GALE', colour: '#38b6e8', trim: '#eaf7ff', kit: 'sky-blue' },
+  away: { name: 'THUNDERHEADS', short: 'THUN', colour: '#2b2f36', trim: '#ff8c1a', kit: 'charcoal + orange' },
   keeperColour: '#ffd34d',
+
+  // Shirt numbers, keeper first. The home striker wears 9: the star.
+  homeNumbers: [1, 4, 6, 8, 9],
+  awayNumbers: [1, 3, 5, 7, 11],
+  starName: 'STORM GALE', // No. 9, home striker
+  starChargeBoost: 1.45, // his shot charges this much faster
+
+  // Tactics: ATTACK pushes the shape up, DEFEND drops it back.
+  tacticsList: ['ATTACK', 'BALANCED', 'DEFEND'],
+  tacticsShift: 95, // px the outfield shape moves per step off BALANCED
 
   // Players.
   playerRadius: 15,
@@ -31,7 +46,7 @@ export const TUNE = {
   staminaRegen: 16, // regained per resting second
   staminaMinSprint: 12, // minimum stamina to start a sprint
 
-  // The ball. v2 makes it bigger (13) so it reads at speed on a small shot.
+  // The ball. Big (13) so it reads at speed on a small screenshot.
   ballRadius: 13,
   ballFriction: 0.55, // exponential damping per second on a free ball
   ballMaxSpeed: 980,
@@ -45,6 +60,15 @@ export const TUNE = {
   possessionRadius: 26, // how close a player must be to take a loose ball
   dribbleOffset: 22, // the ball rides this far ahead of its carrier
 
+  // Set pieces.
+  cornerSpeed: 720, // a crossed corner travels fast and flat-ish
+  cornerLift: 240, // corners arc over the crowd in the box
+  freeKickSpeed: 880, // a struck free kick, near full power
+  freeKickLift: 200,
+  foulChancePerSecond: 0.06, // a sprinting carrier may be fouled when crowded
+  foulCrowdRadius: 16, // a defender this close can commit the foul
+  setPieceCooldown: 10, // seconds after a set piece before another foul
+
   // Opponents and weather.
   aiPressRadius: 320, // defenders inside this of the carrier press
   aiReaction: 0.12, // seconds between AI steering decisions
@@ -53,7 +77,9 @@ export const TUNE = {
 
   // Match flow timings.
   goalBannerSeconds: 2.6, // GOAL! banner + celebration before kickoff
+  goldenBannerSeconds: 3.4, // a golden goal gets a longer celebration
   kickoffPauseSeconds: 0.9, // whistle pause after kickoff before play resumes
+  shootoutStrikeSeconds: 1.3, // ball flight + keeper dive before the next kick
 };
 
 // Deterministic RNG (mulberry32) so staged screenshot states reproduce.

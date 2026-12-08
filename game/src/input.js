@@ -1,7 +1,8 @@
-// Keyboard + mouse state for STORMBREAK CUP v2. One shared object: the
+// Keyboard + mouse state for STORMBREAK CUP v3. One shared object: the
 // simulation reads it, the game loop clears the edge-triggered keys each
 // frame. Keys held down stay in `keys`, so the world can measure how long X
-// (shot charge) or Space (through-ball) has been held.
+// (shot charge) or Space (through-ball) has been held, and `pressed` carries
+// the one-frame edges (T for tactics, R to replay, Space to take a set piece).
 export function newInput() {
   return {
     keys: new Set(), // currently held, lowercased e.key

@@ -1,8 +1,9 @@
-// STORMBREAK CUP v2 — player sprites. Every player on the pitch is drawn
+// STORMBREAK CUP v3 — player sprites. Every player on the pitch is drawn
 // as a small kit figure (shirt with number, shorts, head, running legs) so
 // the game reads as soccer, not a tactics diagram, even shrunk to a contact
-// sheet. One job: turn a player state into canvas shapes.
-import { TUNE, clamp } from './config.js';
+// sheet. The star striker (No. 9) wears a gold star above his shirt. One
+// job: turn a player state into canvas shapes.
+import { MATCH, clamp } from './config.js';
 
 // Draw one player as a kit figure, facing p.faceX / p.faceY.
 // `now` drives the leg cycle; `isControlled` adds the ring + marker.
@@ -26,7 +27,7 @@ export function paintPlayer(ctx, p, team, now, isControlled) {
     ctx.strokeStyle = '#ffd34d';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, TUNE.playerRadius + 8 + Math.sin(t * 6) * 1.5, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, MATCH.playerRadius + 8 + Math.sin(t * 6) * 1.5, 0, Math.PI * 2);
     ctx.stroke();
     ctx.fillStyle = '#ffd34d';
     ctx.beginPath();
@@ -35,6 +36,15 @@ export function paintPlayer(ctx, p, team, now, isControlled) {
     ctx.lineTo(p.x + 6, p.y - 44);
     ctx.closePath();
     ctx.fill();
+  }
+
+  // The star striker wears a gold star over his head so he reads instantly.
+  if (p.star) {
+    const bob = Math.sin(t * 4) * 2;
+    ctx.fillStyle = '#ffd34d';
+    ctx.strokeStyle = '#7a5b00';
+    ctx.lineWidth = 1;
+    drawStar(ctx, p.x, p.y - 30 + bob, 7);
   }
 
   // Goalkeeper dives stretch sideways.
@@ -59,7 +69,7 @@ export function paintPlayer(ctx, p, team, now, isControlled) {
 
   // Shirt: team colour, trimmed, with the number on the chest.
   // Goalkeepers wear bright yellow so they read instantly.
-  const shirt = p.gk ? TUNE.keeperColour : team.colour;
+  const shirt = p.gk ? MATCH.keeperColour : team.colour;
   const numberColour = p.gk ? '#1a1d22' : (p.team === 0 ? '#06283a' : '#ffd9a8');
   ctx.save();
   ctx.translate(cx, cy - 4);
@@ -86,7 +96,7 @@ export function paintPlayer(ctx, p, team, now, isControlled) {
   ctx.font = 'bold 13px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(String(p.idx + 1), 0, 1);
+  ctx.fillText(String(p.num), 0, 1);
   ctx.restore();
 
   // Head, turned toward the facing direction.
@@ -115,7 +125,23 @@ export function paintPlayer(ctx, p, team, now, isControlled) {
     ctx.strokeStyle = p.stamina < 20 ? '#ff5252' : '#ffd34d';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, TUNE.playerRadius + 13, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * p.stamina) / 100);
+    ctx.arc(p.x, p.y, MATCH.playerRadius + 13, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * p.stamina) / 100);
     ctx.stroke();
   }
+}
+
+// A five-point star centred at (x, y) with outer radius r.
+function drawStar(ctx, x, y, r) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const rad = i % 2 === 0 ? r : r * 0.45;
+    const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
+    const px = x + Math.cos(a) * rad;
+    const py = y + Math.sin(a) * rad;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
 }

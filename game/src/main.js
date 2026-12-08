@@ -1,7 +1,10 @@
-// STORMBREAK CUP v2 — game loop and wiring: input -> world -> paint -> audio.
-// State machine: title -> kickoff -> play -> goal -> play ... -> fulltime.
+// STORMBREAK CUP v3 — game loop and wiring: input -> world -> paint -> audio.
+// State machine: title -> kickoff -> play -> (setpiece | goal | golden |
+// shootout) -> fulltime. The derby adds set pieces, golden goal and the
+// shootout to the loop v2 ran.
 import { newInput, bindInput, clearEdges } from './input.js';
 import { newWorld, beginMatch, stepWorld, setupKickoff } from './world.js';
+import { startCorner, startFreeKick } from './setpieces.js';
 import { paint } from './render.js';
 import { initAudio, sfx } from './audio.js';
 import { stageFrame } from './shots.js';
@@ -18,13 +21,19 @@ const world = newWorld(seed);
 
 // Sound hooks: watch the world's counters each frame and play the event
 // whose counter moved. Keeps audio out of the simulation itself.
-const seen = { postHits: 0, phase: world.phase, passes: 0, shots: 0, score: 0 };
+const seen = { postHits: 0, phase: world.phase, passes: 0, shots: 0, score: 0, corners: 0, freeKicks: 0, golden: false };
 
 function watchSounds(w) {
   const total = w.score[0] + w.score[1];
-  if (total > seen.score) { sfx.cheer(); sfx.whistle(false); }
+  if (total > seen.score) {
+    sfx.cheer();
+    sfx.whistle(false);
+    if (w.goldenWinner !== null) sfx.fanfare();
+  }
   if (w.phase === 'fulltime' && seen.phase !== 'fulltime') sfx.whistle(true);
   if (w.phase === 'kickoff' && seen.phase === 'goal') sfx.whistle(false);
+  if (w.phase === 'golden' && !seen.golden) sfx.whistle(false);
+  if (w.phase === 'setpiece' && seen.phase !== 'setpiece') sfx.whistle(false);
   if ((w.postHits || 0) > seen.postHits) sfx.post();
   if (w.stats.passes > seen.passes) {
     if (w.through) sfx.through();
@@ -34,11 +43,16 @@ function watchSounds(w) {
     sfx.powerShot(w.lastPower ?? 0.7);
     sfx.kick(w.lastPower ?? 0.7);
   }
+  if (w.stats.corners > seen.corners) sfx.whistle(false);
+  if (w.stats.freeKicks > seen.freeKicks) sfx.whistle(false);
   seen.postHits = w.postHits || 0;
   seen.phase = w.phase;
   seen.passes = w.stats.passes;
   seen.shots = w.stats.shots;
   seen.score = total;
+  seen.corners = w.stats.corners;
+  seen.freeKicks = w.stats.freeKicks;
+  seen.golden = w.phase === 'golden';
 }
 
 if (shotName) {
@@ -81,4 +95,4 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // Expose the world for headless play-testing (keyboard/mouse via CDP).
-window.__game = { world, input, beginMatch, setupKickoff };
+window.__game = { world, input, beginMatch, setupKickoff, stageFrame, startCorner, startFreeKick };

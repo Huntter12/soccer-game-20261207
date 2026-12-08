@@ -1,4 +1,4 @@
-// STORMBREAK CUP v2 — entry hand-in for make.fun best-soccer-game-20261207-1600.
+// STORMBREAK CUP v3 — entry hand-in for make.fun best-soccer-game-20261207-1600.
 // Node 22, standard library only. Copies game/ and screenshots/ from beside
 // this file into /output (or $MAKEFUN_OUTPUT_DIR outside the grader) and
 // writes /output/dossier.json with the vendored make.fun library.
@@ -9,6 +9,8 @@
 // dossier's bytes; the other caps refuse an entry the scorer would refuse
 // (more than 4 screenshots or one over 256 KiB; more than 993 files in game/
 // or 48 MiB of game files, or a path under game/ over 1000 bytes).
+// The output directory itself is never removed or recreated — only its
+// contents are written, because in the grader it is a mount point.
 
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
