@@ -1,8 +1,10 @@
-// STORMBREAK CUP v3 — derby tuning. Every number the match runs on lives
-// in this one table: pitch shape, club kits, movement, ball flight, wind,
-// set pieces, golden goal, the shootout, and the story clock. Retune the
-// derby by editing this file alone; the simulation and the painter never
-// hard-code a number that belongs here.
+// STORMBREAK CUP v4 — goal-moment tuning. Every number the match runs on
+// lives in this one table: pitch shape, club kits, movement, ball flight,
+// wind, set pieces, golden goal, the shootout, and the story clock. v4:
+// faster attacking tempo (more shots, more goals), keepers a beat slower
+// to react, longer goal celebrations — every frame a goal-moment. Retune
+// the derby by editing this file alone; the simulation and the painter
+// never hard-code a number that belongs here.
 export const MATCH = {
   // Canvas and pitch. The HUD sits above the pitch, the stands above/below.
   canvasW: 1280,
@@ -38,8 +40,8 @@ export const MATCH = {
 
   // Players.
   playerRadius: 15,
-  playerBaseSpeed: 235, // px/s on the run
-  playerSprintSpeed: 330, // px/s while sprinting
+  playerBaseSpeed: 252, // px/s on the run
+  playerSprintSpeed: 352, // px/s while sprinting
   playerAccel: 1400,
   staminaMax: 100,
   staminaDrain: 34, // lost per sprinting second
@@ -51,10 +53,10 @@ export const MATCH = {
   ballFriction: 0.55, // exponential damping per second on a free ball
   ballMaxSpeed: 980,
   ballGravity: 520, // px/s^2 pulling a lifted ball back to the grass
-  passSpeed: 560,
-  throughSpeed: 640, // through-balls are hit harder, into space
-  shootMinSpeed: 520, // a tapped shot
-  shootMaxSpeed: 1000, // a fully charged shot
+  passSpeed: 640,
+  throughSpeed: 740, // through-balls are hit harder, into space
+  shootMinSpeed: 560, // a tapped shot
+  shootMaxSpeed: 1080, // a fully charged shot
   shootChargeSeconds: 0.9, // hold X this long for full power
   throughHoldSeconds: 0.3, // hold Space at least this long for a through-ball
   possessionRadius: 26, // how close a player must be to take a loose ball
@@ -76,8 +78,9 @@ export const MATCH = {
   windMax: 130, // px/s^2 push on a free ball at full strength
 
   // Match flow timings.
-  goalBannerSeconds: 2.6, // GOAL! banner + celebration before kickoff
-  goldenBannerSeconds: 3.4, // a golden goal gets a longer celebration
+  goalBannerSeconds: 3.4, // GOAL! banner + celebration before kickoff
+  goldenBannerSeconds: 4.2, // a golden goal gets a longer celebration
+  keeperReactSpeed: 500, // a shot faster than this beats the keeper's dive
   kickoffPauseSeconds: 0.9, // whistle pause after kickoff before play resumes
   shootoutStrikeSeconds: 1.3, // ball flight + keeper dive before the next kick
 };

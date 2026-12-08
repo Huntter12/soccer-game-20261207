@@ -7,7 +7,7 @@
 import { MATCH, clamp, dist, lerp, seededRng } from './config.js';
 import { moveDir } from './input.js';
 import { startCorner, startFreeKick, nudgeAim, takeSetPiece } from './setpieces.js';
-import { applyTactics, cycleTactics, enterOvertime, beginShootout, strikeShootoutKick, advanceShootout } from './drama.js';
+import { applyTactics, cycleTactics, enterOvertime, beginShootout, strikeShootoutKick, advanceShootout, scorerName, storyClock } from './drama.js';
 
 const { pitchX, pitchY, pitchW, pitchH } = MATCH;
 export const FIELD = { x: pitchX, y: pitchY, w: pitchW, h: pitchH, cx: pitchX + pitchW / 2, cy: pitchY + pitchH / 2 };
@@ -66,6 +66,7 @@ export function newWorld(seed = 1) {
     rain: [], // rain streaks {x,y,len,spd}
     scorer: null,
     scorerPlayer: null,
+    scorers: [], // [{ team, name, at }] — the scoreboard's scorer-names line
     lastShooter: null,
     still: false, // screenshot mode: paint only, step nothing
     time: 0,
@@ -162,6 +163,7 @@ export function beginMatch(w) {
   w.setPiece = null;
   w.setPieceCooldown = 0;
   w.stats = { shots: 0, passes: 0, goals: 0, throughBalls: 0, corners: 0, freeKicks: 0, fouls: 0 };
+  w.scorers = [];
   w.announce = null;
   applyTactics(w, 'BALANCED');
   setupKickoff(w, 0);
@@ -307,7 +309,7 @@ function runAI(w, dt) {
       const guardY = clamp(ball.y, GOAL_TOP + 18, GOAL_BOT - 18);
       const ballDist = Math.abs(ball.x - myGoalX);
       const ballSpeed = Math.hypot(ball.vx, ball.vy);
-      if (carrier === null && ballDist < 260 && ballSpeed > 420) {
+      if (carrier === null && ballDist < 260 && ballSpeed > MATCH.keeperReactSpeed) {
         p.diveClock = Math.max(p.diveClock, 0.35); // dive: lunge at the ball's line
         steerToward(p, ball.x, ball.y, dt, MATCH.playerSprintSpeed * 1.15);
       } else {
@@ -354,8 +356,8 @@ function runAI(w, dt) {
     const foes = carrier.team === 0 ? awaySide(w) : homeSide(w);
     let nearestFoe = Infinity;
     for (const q of foes) nearestFoe = Math.min(nearestFoe, dist(q.x, q.y, carrier.x, carrier.y));
-    if (dGoal < 300 && Math.abs(carrier.y - FIELD.cy) < 190) {
-      takeShot(w, carrier);
+    if (dGoal < 350 && Math.abs(carrier.y - FIELD.cy) < 210) {
+      takeShot(w, carrier, undefined, undefined, 0.85); // v4: shoot early, shoot hard
     } else if (nearestFoe < 55) {
       playPass(w, carrier);
     } else {
@@ -743,6 +745,8 @@ function registerGoal(w, scoringTeam) {
   w.scorer = scoringTeam;
   const shooter = w.lastShooter && w.lastShooter.team === scoringTeam ? w.lastShooter : null;
   w.scorerPlayer = shooter;
+  // The scoreboard remembers every goal: name + story-clock minute.
+  w.scorers.push({ team: scoringTeam, name: scorerName(shooter, scoringTeam), at: storyClock(w) });
   w.phase = 'goal';
   w.phaseClock = 0;
   if (w.goldenGoal) {

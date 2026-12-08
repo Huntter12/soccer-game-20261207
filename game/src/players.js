@@ -7,7 +7,8 @@ import { MATCH, clamp } from './config.js';
 
 // Draw one player as a kit figure, facing p.faceX / p.faceY.
 // `now` drives the leg cycle; `isControlled` adds the ring + marker.
-export function paintPlayer(ctx, p, team, now, isControlled) {
+// `celebrating` raises both arms and bounces the figure: the goal moment.
+export function paintPlayer(ctx, p, team, now, isControlled, celebrating = false) {
   const t = now / 1000;
   const speed = Math.hypot(p.vx, p.vy);
   const moving = speed > 30;
@@ -50,7 +51,9 @@ export function paintPlayer(ctx, p, team, now, isControlled) {
   // Goalkeeper dives stretch sideways.
   const stretch = p.diveClock > 0 ? 1.5 : 1;
   const cx = p.x + Math.cos(faceAngle) * lean;
-  const cy = p.y;
+  // A celebrating scorer bounces: the whole figure jumps off the grass.
+  const jump = celebrating ? Math.abs(Math.sin(t * 9)) * 7 : 0;
+  const cy = p.y - jump;
 
   // Legs: two socks stepping, offset by the run swing.
   ctx.strokeStyle = '#0d1117';
@@ -119,6 +122,19 @@ export function paintPlayer(ctx, p, team, now, isControlled) {
   ctx.moveTo(cx, cy + 12);
   ctx.lineTo(cx + Math.cos(faceAngle) * 10, cy + 12 + Math.sin(faceAngle) * 10);
   ctx.stroke();
+
+  // Celebration: both arms thrown up in a V, in the shirt colour.
+  if (celebrating) {
+    ctx.strokeStyle = shirt;
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx - 9, cy - 6);
+    ctx.lineTo(cx - 17, cy - 24);
+    ctx.moveTo(cx + 9, cy - 6);
+    ctx.lineTo(cx + 17, cy - 24);
+    ctx.stroke();
+  }
 
   // Stamina arc over the controlled player when it runs low.
   if (isControlled && p.stamina < 45) {

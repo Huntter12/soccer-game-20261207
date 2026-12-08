@@ -8,7 +8,7 @@
 //
 // Small drawing helpers (card, text, meter) keep the HUD and the big panels
 // from repeating the same fill/stroke/font setup a dozen times.
-import { MATCH, clamp, lerp } from './config.js';
+import { MATCH, clamp, lerp, dist } from './config.js';
 import { FIELD, finalResult, windLabel } from './world.js';
 import { storyClock, lastAttackActive, scorerName } from './drama.js';
 import { paintPlayer } from './players.js';
@@ -68,6 +68,7 @@ export function paint(ctx, w, now) {
   paintOverlays(ctx, w, now); // pass lane / run arrow / press marks, under players
   paintSquad(ctx, w, now);
   paintBall(ctx, w); // ball on top so it never hides behind its carrier
+  if (w.phase === 'goal') paintGoalBurst(ctx, w, now); // starburst + rings at the net
   paintShotMeter(ctx, w, now);
   paintCrowd(ctx, w, now, 'bottom');
   paintRain(ctx, w, now);
@@ -110,7 +111,8 @@ function paintSky(ctx, w, now) {
 // tall with both arms raised; otherwise they sit and bob gently.
 function crowdFan(ctx, x, y, hue, rush, t, i) {
   const standing = rush > 0.15;
-  const jump = standing ? Math.abs(Math.sin(t * 9 + i * 1.7)) * 12 * rush : 0;
+  // v4: a goal makes the stands leap — higher jumps, harder when rushing.
+  const jump = standing ? Math.abs(Math.sin(t * 9 + i * 1.7)) * (10 + 10 * rush) : 0;
   const bob = standing ? 0 : Math.sin(t * 2 + i) * 1.2;
   const yy = y - jump + bob;
   const bodyH = standing ? 15 : 8;
@@ -133,11 +135,12 @@ function crowdFan(ctx, x, y, hue, rush, t, i) {
 
 function crowdLine(ctx, w, now, y, count, seedOff) {
   const t = now / 1000;
-  // The wave: a travelling bump in excitement across the stand.
+  // The wave: a travelling bump in excitement across the stand. v4: it
+  // rolls faster and higher on a goal, so the whole stand visibly surges.
   const waveAt = (i) => {
     if (w.crowdRush < 0.4) return 0;
-    const ph = (i / count) * Math.PI * 2 - t * 3;
-    return Math.max(0, Math.sin(ph)) * 0.6;
+    const ph = (i / count) * Math.PI * 2 - t * 4.5;
+    return Math.max(0, Math.sin(ph)) * 0.85;
   };
   for (let i = 0; i < count; i++) {
     const x = 24 + ((i + 0.5) / count) * (MATCH.canvasW - 48);
@@ -355,11 +358,53 @@ function paintOverlays(ctx, w, now) {
 }
 
 function paintSquad(ctx, w, now) {
+  // During a goal celebration the scorer and his nearest teammates throw
+  // their arms up: the celebration reads on the pitch, not just the banner.
+  const celebrating = w.phase === 'goal' || w.phase === 'golden';
   for (const p of w.players) {
     const team = p.team === 0 ? MATCH.home : MATCH.away;
     const isControlled = p === w.controlled && w.phase !== 'title';
-    paintPlayer(ctx, p, team, now, isControlled);
+    let cel = false;
+    if (celebrating && w.scorerPlayer && p.team === w.scorer) {
+      cel = p === w.scorerPlayer || dist(p.x, p.y, w.scorerPlayer.x, w.scorerPlayer.y) < 280;
+    }
+    paintPlayer(ctx, p, team, now, isControlled, cel);
   }
+}
+
+// The goal explosion: a starburst + expanding rings where the ball hit the
+// net, so the goal itself — not just the banner — reads as an explosion.
+function paintGoalBurst(ctx, w, now) {
+  const b = w.ball;
+  const t = Math.min(1, (w.phaseClock || 0) / 1.2);
+  const cx = b.x, cy = b.y - (b.lift || 0);
+  // Expanding rings, fading as they grow.
+  for (let r = 0; r < 2; r++) {
+    const rr = (30 + t * 150) * (r === 0 ? 1 : 0.6);
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, 0.9 - t * 0.9);
+    ctx.strokeStyle = r === 0 ? '#ffd34d' : '#ffffff';
+    ctx.lineWidth = 5 - r * 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rr, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+  // Starburst rays around the ball.
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, 1 - t);
+  ctx.strokeStyle = '#ffd34d';
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 + t * 0.6;
+    const r0 = 22 + t * 26, r1 = 44 + t * 60;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+    ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 function paintBall(ctx, w) {
@@ -437,12 +482,14 @@ function paintSetPiece(ctx, w, now) {
     ? 'AIM WITH W/S OR CLICK  •  SPACE TO CROSS IT IN'
     : 'AIM WITH W/S OR CLICK  •  SPACE TO SHOOT';
 
-  // Big kind label, top centre under the scoreboard.
+  // Big kind label, top centre under the scoreboard + LAST ATTACK strip.
   const pulse = 0.8 + Math.sin(t * 5) * 0.2;
-  card(ctx, MATCH.canvasW / 2 - 150, 100, 300, 44, 10, 'rgba(6,12,28,0.9)', '#ffd34d', 2);
-  text(ctx, titleText, MATCH.canvasW / 2, 122, 'bold 26px sans-serif', `rgba(255,211,77,${pulse.toFixed(2)})`);
+  card(ctx, MATCH.canvasW / 2 - 150, 132, 300, 44, 10, 'rgba(6,12,28,0.9)', '#ffd34d', 2);
+  text(ctx, titleText, MATCH.canvasW / 2, 154, 'bold 26px sans-serif', `rgba(255,211,77,${pulse.toFixed(2)})`);
 
-  // Aim arrow: dashed line from the ball to the aim point, with a target ring.
+  // Aim arrow: ONE clean dashed line from the ball to the aim point, with
+  // a single target ring. v4 declutters this: no extra arcs, no extra
+  // labels — the set piece reads in one glance.
   ctx.save();
   ctx.strokeStyle = 'rgba(255,211,77,0.95)';
   ctx.lineWidth = 3;
@@ -469,18 +516,6 @@ function paintSetPiece(ctx, w, now) {
   ctx.beginPath();
   ctx.arc(sp.aimX, sp.aimY, 4, 0, Math.PI * 2);
   ctx.fill();
-  text(ctx, 'AIM', sp.aimX, sp.aimY - 26, 'bold 12px sans-serif', '#ffd34d');
-
-  // The corner arc itself, highlighted while the taker waits.
-  if (corner) {
-    const cx0 = sp.team === 0 ? FIELD.x + FIELD.w : FIELD.x;
-    const cy0 = b.y < FIELD.cy ? FIELD.y : FIELD.y + FIELD.h;
-    ctx.strokeStyle = '#ffd34d';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(cx0, cy0, 18, 0, Math.PI * 2);
-    ctx.stroke();
-  }
 
   // Hint pill at the bottom of the pitch.
   ctx.font = 'bold 15px sans-serif';
@@ -496,10 +531,10 @@ function paintShootout(ctx, w, now) {
   const s = w.shoot;
   if (!s) return;
   const t = now / 1000;
-  // Tally board, top centre.
-  card(ctx, MATCH.canvasW / 2 - 260, 100, 520, 64, 12, 'rgba(6,12,28,0.92)', '#ffd34d', 2);
-  text(ctx, 'PENALTY SHOOTOUT', MATCH.canvasW / 2, 120, 'bold 20px sans-serif', '#ffd34d');
-  text(ctx, `GALE  ${s.tally[0]}  –  ${s.tally[1]}  THUN`, MATCH.canvasW / 2, 148, 'bold 26px sans-serif', '#fff');
+  // Tally board, top centre (below the LAST ATTACK strip).
+  card(ctx, MATCH.canvasW / 2 - 260, 132, 520, 64, 12, 'rgba(6,12,28,0.92)', '#ffd34d', 2);
+  text(ctx, 'PENALTY SHOOTOUT', MATCH.canvasW / 2, 152, 'bold 20px sans-serif', '#ffd34d');
+  text(ctx, `GALE  ${s.tally[0]}  –  ${s.tally[1]}  THUN`, MATCH.canvasW / 2, 180, 'bold 26px sans-serif', '#fff');
   // Kick dots: one per kick taken.
   for (let team = 0; team < 2; team++) {
     for (let k = 0; k < s.taken[team]; k++) {
@@ -507,7 +542,7 @@ function paintShootout(ctx, w, now) {
       const dx = MATCH.canvasW / 2 + (team === 0 ? -190 : 150) + k * 22;
       ctx.fillStyle = made ? '#37d67a' : '#ff5252';
       ctx.beginPath();
-      ctx.arc(dx, 148, 6, 0, Math.PI * 2);
+      ctx.arc(dx, 180, 6, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -531,8 +566,8 @@ function paintShootout(ctx, w, now) {
   // Result flash after the kick.
   if (s.stage === 'struck' && s.result) {
     const flash = s.result === 'GOAL' ? '#37d67a' : '#ff5252';
-    card(ctx, MATCH.canvasW / 2 - 110, 180, 220, 48, 10, 'rgba(6,12,28,0.92)', flash, 2);
-    text(ctx, s.result === 'GOAL' ? 'SCORED!' : 'SAVED!', MATCH.canvasW / 2, 205, 'bold 28px sans-serif', flash);
+    card(ctx, MATCH.canvasW / 2 - 110, 212, 220, 48, 10, 'rgba(6,12,28,0.92)', flash, 2);
+    text(ctx, s.result === 'GOAL' ? 'SCORED!' : 'SAVED!', MATCH.canvasW / 2, 237, 'bold 28px sans-serif', flash);
   }
 
   // Instruction pill.
@@ -568,24 +603,32 @@ function paintFlash(ctx, w) {
 }
 
 function paintHUD(ctx, w, now) {
-  // Scoreboard card, top centre, with the DERBY DAY tag on top.
-  const bw = 560, bh = 56, bx = (MATCH.canvasW - bw) / 2, by = 4;
-  const midY = by + bh / 2;
+  // Scoreboard card, top centre, with the DERBY DAY tag on top and the
+  // scorer-names line underneath: every goal is credited on the board.
+  const bw = 700, bh = 84, bx = (MATCH.canvasW - bw) / 2, by = 4;
+  const midY = by + 40;
   card(ctx, bx, by, bw, bh, 10, 'rgba(6,12,28,0.88)', '#ffd34d');
-  text(ctx, '★ DERBY DAY ★', bx + bw / 2, by + 11, 'bold 10px sans-serif', '#ffd34d');
-  text(ctx, MATCH.home.short, bx + 92, midY + 8, 'bold 20px sans-serif', MATCH.home.colour);
+  text(ctx, '★ DERBY DAY ★', bx + bw / 2, by + 12, 'bold 10px sans-serif', '#ffd34d');
+  text(ctx, MATCH.home.short, bx + 92, midY + 6, 'bold 20px sans-serif', MATCH.home.colour);
   // Charcoal kit is unreadable on the dark card; use its orange trim.
-  text(ctx, MATCH.away.short, bx + bw - 92, midY + 8, 'bold 20px sans-serif', MATCH.away.trim);
-  text(ctx, `${w.score[0]}  –  ${w.score[1]}`, bx + bw / 2, midY + 9, 'bold 30px sans-serif', '#fff');
+  text(ctx, MATCH.away.short, bx + bw - 92, midY + 6, 'bold 20px sans-serif', MATCH.away.trim);
+  text(ctx, `${w.score[0]}  –  ${w.score[1]}`, bx + bw / 2, midY + 7, 'bold 32px sans-serif', '#fff');
+  // Scorer names: "⚽ 88' No. 9 STORM GALE" — one credit per goal, in order.
+  const scorers = (w.scorers || []).slice(0, 4);
+  if (scorers.length) {
+    const line = scorers.map((s) => `⚽ ${s.at} ${s.name}`).join('    ');
+    text(ctx, line, bx + bw / 2, by + bh - 12, 'bold 12px sans-serif', '#ffd34d');
+  }
   // Clock chip: the story clock (87:00 -> 90:00, GG in overtime, PENS).
+  // Wide enough for "GG 0:23" in 24px monospace — a narrow chip clips it.
   const clockColor = (w.phase === 'play' && !w.overtime && w.clock <= 30) || w.overtime ? '#ff5252' : '#fff';
-  card(ctx, bx + bw + 12, by, 92, bh, 10, 'rgba(6,12,28,0.88)', '#fff');
-  text(ctx, storyClock(w), bx + bw + 12 + 46, midY + 1, 'bold 24px monospace', clockColor);
+  card(ctx, bx + bw + 12, by, 116, bh, 10, 'rgba(6,12,28,0.88)', '#fff');
+  text(ctx, storyClock(w), bx + bw + 12 + 58, midY + 1, 'bold 24px monospace', clockColor);
   // Wind chip (left of the scoreboard).
   const wind = windLabel(w);
   card(ctx, bx - 172, by, 160, bh, 10, 'rgba(6,12,28,0.88)', '#9fd8ff');
-  text(ctx, `WIND ${wind.dir} ${wind.strength}`, bx - 172 + 80, by + 20, 'bold 15px sans-serif', '#cfeaff');
-  paintWindArrow(ctx, bx - 172 + 80, by + 40, wind.angle, w.wind.strength);
+  text(ctx, `WIND ${wind.dir} ${wind.strength}`, bx - 172 + 80, by + 30, 'bold 15px sans-serif', '#cfeaff');
+  paintWindArrow(ctx, bx - 172 + 80, by + 58, wind.angle, w.wind.strength);
   // LAST ATTACK strip: the final minute, golden goal, or the shootout.
   // Not over a golden-goal celebration: the derby is already won then.
   if (lastAttackActive(w) && w.phase !== 'title' && w.phase !== 'fulltime' && !(w.phase === 'goal' && w.goldenWinner !== null)) {

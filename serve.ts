@@ -1,4 +1,4 @@
-// Local play-test server for STORMBREAK CUP v3: serves game/ on
+// Local play-test server for STORMBREAK CUP v4: serves game/ on
 // http://localhost:8080. Node 22, standard library only. Usage: node serve.ts
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -22,4 +22,4 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(8080, () => console.log('STORMBREAK CUP v3 at http://localhost:8080'));
+server.listen(8080, () => console.log('STORMBREAK CUP v4 at http://localhost:8080'));
